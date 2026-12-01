@@ -196,7 +196,19 @@
     },
   };
 
-  /* ---------- conexões: só a área do cliente por enquanto ---------- */
+  /* ---------- conexões: área do cliente, agenda, combinado e estúdio de IA ---------- */
+  async function fn(nome, corpo, signal) {
+    const { data } = await sb.auth.getSession();
+    const tok = data.session && data.session.access_token;
+    let r;
+    try {
+      r = await fetch(`${SUPA_URL}/functions/v1/${nome}`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, apikey: SUPA_KEY, 'content-type': 'application/json' }, body: JSON.stringify(corpo), signal });
+    } catch (e) { if (e && e.name === 'AbortError') throw { code: 'cancelled' }; throw { code: 'rede', message: String((e && e.message) || e) }; }
+    if (!r.ok) { let j = {}; try { j = await r.json(); } catch (_) { } throw { code: j.code || ('http_' + r.status), message: j.message || '', status: r.status }; }
+    return r;
+  }
+  const AG_ERR = { sem_ical: 'admin_sem_ical', ical_falhou: 'admin_ical_falhou' };
+  const CB_ERR = { sem_chave: 'admin_notion_sem_chave', chave_invalida: 'admin_notion_chave', sem_acesso: 'admin_notion_sem_acesso' };
   const mcp = {
     async callTool(server, tool, input) {
       if (server === 'Supabase' && tool === 'execute_sql') {
@@ -204,14 +216,66 @@
         if (error) throw { code: 'tool_error', message: error.message };
         return { payload: data };
       }
-      throw { code: 'admin_pendente', message: 'ainda não ligado nesta versão' };
+      if (server === 'Google Calendar' && tool === 'list_events') {
+        try {
+          const r = await fn('agenda', { from: String(input.startTime).slice(0, 10), to: String(input.endTime).slice(0, 10) });
+          const j = await r.json();
+          return { payload: { events: j.events || [], summary: j.summary || '' } };
+        } catch (e) { throw { ...e, code: AG_ERR[e.code] || e.code }; }
+      }
+      if (server === 'Notion' && tool === 'notion-query-data-sources') {
+        const d = (input && input.data) || {};
+        if (d.start_cursor) return { payload: { results: [], has_more: false } };
+        try {
+          const r = await fn('combinado', { view: d.view_url });
+          return { payload: await r.json() };
+        } catch (e) { throw { ...e, code: CB_ERR[e.code] || e.code }; }
+      }
+      throw { code: 'admin_pendente', message: 'não disponível nesta versão' };
     },
     invalidate() { },
   };
 
+  /* ---------- estúdio de IA: mesma interface do sample do Claude ---------- */
+  async function ia(prompt, opts) {
+    opts = opts || {};
+    const r = await fn('ia', { prompt: String(prompt), tier: opts.modelTier === 'quick' ? 'quick' : 'default', stream: true }, opts.signal);
+    const rd = r.body.getReader(); const dec = new TextDecoder();
+    let buf = '', text = '', truncated = false;
+    try {
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let k;
+        while ((k = buf.indexOf('\n\n')) >= 0) {
+          const bloco = buf.slice(0, k); buf = buf.slice(k + 2);
+          const linha = bloco.split('\n').find(l => l.startsWith('data:')); if (!linha) continue;
+          let ev; try { ev = JSON.parse(linha.slice(5).trim()); } catch (_) { continue; }
+          if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') { text += ev.delta.text; if (opts.onText) { try { opts.onText({ text }); } catch (_) { } } }
+          else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason === 'max_tokens') truncated = true;
+          else if (ev.type === 'error') throw { code: /overload|rate/i.test(JSON.stringify(ev.error || '')) ? 'rate_limited' : 'erro_ia', message: (ev.error && ev.error.message) || '', text };
+        }
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw { code: 'cancelled', text };
+      if (e && e.code) throw e;
+      throw { code: 'rede', message: String((e && e.message) || e), text };
+    }
+    return { text, truncated };
+  }
+  const sample = (prompt, opts) => ia(prompt, opts);
+  sample.json = async (prompt, opts) => {
+    const r = await ia(String(prompt) + '\n\nresponda só com json válido, sem texto antes ou depois e sem cercas de código.', opts);
+    let t = r.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    const a = t.search(/[[{]/); if (a > 0) t = t.slice(a);
+    const fimObj = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); if (fimObj >= 0) t = t.slice(0, fimObj + 1);
+    try { return JSON.parse(t); } catch (_) { throw { code: 'invalid_json', text: r.text }; }
+  };
+  sample.limits = async () => ({ modelTiers: ['quick', 'default'] });
+
   window.claude = {
     use(name) {
-      return pronto.then(() => ({ db, assets, mcp, sample: null })[name] || null);
+      return pronto.then(() => ({ db, assets, mcp, sample })[name] || null);
     },
   };
 })();

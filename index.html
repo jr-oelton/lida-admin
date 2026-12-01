@@ -806,7 +806,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=4db0dfcc"></script>
+<script src="shim.js?v=9f963cde"></script>
 <script>
 (() => {
 'use strict';
@@ -2037,6 +2037,10 @@ function sampleErr(e) {
     case 'not_granted': case 'sampling_disabled': case 'not_declared': case 'capability_disabled': case 'capability_removed':
       return 'o claude não tá liberado nesta visualização. recarrega a página e aceita a permissão quando ela aparecer.';
     case 'rate_limited': return 'muitas chamadas seguidas ou limite de uso atingido. espera um pouco e tenta de novo.';
+    case 'sem_chave': return 'o estúdio ainda não tem a chave da anthropic. salva ANTHROPIC_API_KEY nos secrets do supabase.';
+    case 'chave_invalida': return 'a anthropic recusou a chave salva. confere a ANTHROPIC_API_KEY no supabase.';
+    case 'sem_credito': return 'acabaram os créditos da anthropic. coloca mais em console.anthropic.com › billing.';
+    case 'sem_permissao': return 'tua sessão expirou. sai e entra de novo no painel.';
     case 'session_expired': return 'a sessão expirou. entra de novo no claude e recarrega a página.';
     case 'refused': return 'o claude recusou esse pedido. muda o texto e tenta de novo.';
     case 'invalid_json': return 'a resposta veio fora do formato. tenta gerar de novo.';
@@ -2551,6 +2555,8 @@ function agKey(from, to) { return `${eucfg().calendarios.join(',')}|${from}|${to
 function agErr(e) {
   const code = e && e.code; const msg = String((e && e.message) || '');
   if (code === 'tool_error' && /not be found|not found|deleted/i.test(msg)) return ['notshared', 'a conta conectada ainda não enxerga essa agenda. compartilha ela com jr.oelton@gmail.com (passo a passo abaixo).'];
+  if (code === 'admin_sem_ical') return ['semical', 'falta colar o endereço secreto da tua agenda do google. o passo a passo tá aqui embaixo.'];
+  if (code === 'admin_ical_falhou') return ['icalerro', 'o google não aceitou o endereço da agenda. confere se tu copiou o "endereço secreto no formato ical" inteiro.'];
   if (code === 'admin_pendente') return ['pendente', 'a agenda ainda vai ser ligada neste painel. por enquanto, ela continua no teu google agenda.'];
   if (code === 'server_not_connected') return ['noconn', 'o google agenda não tá conectado no claude. conecta em configurações › conectores.'];
   if (code === 'needs_reauth') return ['reauth', 'a conexão do google agenda expirou. reconecta em configurações › conectores do claude.'];
@@ -2567,10 +2573,10 @@ async function fetchAgenda(from, to, force) {
   AG.loading[key] = true;
   try {
     const all = [];
-    for (const cal of eucfg().calendarios) {
+    for (const cal of (window.__ADMIN__ ? ['*'] : eucfg().calendarios)) {
       const res = await mcpNs.callTool(GCAL, 'list_events', { calendarId: cal, startTime: `${from}T00:00:00`, endTime: `${to}T23:59:59`, orderBy: 'startTime', pageSize: 250 }, { cache: force ? { refresh: true, staleTime: 60000, gcTime: 600000 } : { staleTime: 60000, gcTime: 600000 } });
       const p = res && res.payload; const evs = (p && Array.isArray(p.events)) ? p.events : [];
-      evs.forEach(ev => all.push({ ...ev, _cal: cal, _calName: (p && p.summary) || cal }));
+      evs.forEach(ev => all.push({ ...ev, _cal: ev._cal || cal, _calName: ev._calName || (p && p.summary) || cal }));
     }
     AG.data[key] = all; AG.err = null; AG.errCode = '';
   } catch (e) { const [c, m] = agErr(e); AG.err = m; AG.errCode = c; AG.errAt = Date.now(); }
@@ -2601,9 +2607,39 @@ function agendaSetup() {
     <span class="muted">o painel lê e cria eventos pela conexão do google agenda que tá no claude, que hoje é a conta do tom.</span>
   </div>`;
 }
+const ICAL_RE = /^https:\/\/calendar\.google\.com\/calendar\/ical\/\S+\.ics$/;
+const icals = () => ((D.config.agenda || {}).icals || []).filter(x => x && x.url);
+function icalSetup() {
+  return `<div class="asks small" style="display:flex;flex-direction:column;gap:8px">
+    <b>como ligar a tua agenda</b>
+    <span>1. abre o google agenda no computador, com a conta <b>eduardasoligo11@gmail.com</b>.</span>
+    <span>2. na lateral, passa o mouse na agenda › três pontinhos › <b>configurações e compartilhamento</b>.</span>
+    <span>3. desce até <b>integrar agenda</b> e copia o <b>endereço secreto no formato iCal</b> (termina em .ics).</span>
+    <span>4. cola aqui embaixo e salva. repete pra cada agenda que tu quer ver no painel.</span>
+    <form class="row" data-form="h-ical-add" style="flex-wrap:nowrap"><input type="url" id="ical-add" name="ical" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" autocomplete="off"><button class="btn sm">salvar</button></form>
+    <span class="muted">esse endereço é secreto: fica guardado só no teu painel e ninguém mais vê. o painel só lê a agenda; eventos novos abrem no google pra tu confirmar.</span>
+  </div>`;
+}
+function icalCard() {
+  const l = icals();
+  return `<div class="card"><div class="card-head"><h2>agendas ligadas</h2></div>
+    ${l.length ? `<div class="list">${l.map((x, i) => `<div class="li"><div class="li-body"><span class="li-title">${esc(x.nome || `agenda ${i + 1}`)}</span><span class="tiny muted">endereço secreto …${esc(x.url.slice(-18, -4))}</span></div><button class="icon-btn" data-act="h-ical-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button></div>`).join('')}</div>` : '<p class="small muted">nenhuma agenda ligada ainda.</p>'}
+    <form class="row" data-form="h-ical-add" style="margin-top:10px;flex-wrap:nowrap"><input type="url" id="ical-add2" name="ical" placeholder="endereço secreto no formato iCal (.ics)" autocomplete="off"><button class="btn sm">${I.plus}</button></form>
+  </div>`;
+}
+function googleNovoEvento(m) {
+  const z = v => String(v).replace(/[-:]/g, '');
+  const allDay = !!m.diaTodo;
+  const ini = allDay ? z(m.data) : `${z(m.data)}T${z(m.inicio || '09:00')}00`;
+  let fimH = m.fim || m.inicio || '10:00'; if (!allDay && fimH <= (m.inicio || '09:00')) fimH = `${String(Math.min(23, Number((m.inicio || '09:00').slice(0, 2)) + 1)).padStart(2, '0')}:${(m.inicio || '09:00').slice(3, 5)}`;
+  const fim = allDay ? z(iso(addDays(parseIso(m.data), 1))) : `${z(m.data)}T${z(fimH)}00`;
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: m.titulo.trim(), dates: `${ini}/${fim}`, ctz: 'America/Sao_Paulo' });
+  if (m.local) q.set('location', m.local); if (m.desc) q.set('details', m.desc);
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
 function agendaErrorBox() {
   if (!AG.err) return '';
-  return `<div class="alerts small" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${esc(AG.err)}</span><span class="spacer"></span>${AG.errCode === 'approval' || AG.errCode === 'other' ? `<button class="btn sm" data-act="h-ag-retry">tentar de novo</button>` : ''}</div>${AG.errCode === 'notshared' ? agendaSetup() : ''}`;
+  return `<div class="alerts small" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${esc(AG.err)}</span><span class="spacer"></span>${AG.errCode === 'approval' || AG.errCode === 'other' || AG.errCode === 'icalerro' ? `<button class="btn sm" data-act="h-ag-retry">tentar de novo</button>` : ''}</div>${AG.errCode === 'notshared' ? agendaSetup() : AG.errCode === 'semical' ? icalSetup() : ''}`;
 }
 function viewAgenda(esp) {
   const mon = AG.ref; const sun = addDays(mon, 6);
@@ -2629,10 +2665,10 @@ function viewAgenda(esp) {
       </div>`;
     }).join('')}</div>
     <section class="grid g-2">
-      <div class="card"><div class="card-head"><h2>agendas sincronizadas</h2></div>
+      ${window.__ADMIN__ ? icalCard() : `<div class="card"><div class="card-head"><h2>agendas sincronizadas</h2></div>
         <div class="list">${cals.map((c, i) => `<div class="li"><div class="li-body"><span class="li-title">${esc(c)}</span></div>${cals.length > 1 ? `<button class="icon-btn" data-act="h-cal-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button>` : ''}</div>`).join('')}</div>
         <form class="row" data-form="h-cal-add" style="margin-top:10px;flex-wrap:nowrap"><input type="text" id="cal-add" name="cal" placeholder="id da agenda (ex.: ...@group.calendar.google.com)"><button class="btn sm" ${disabled()}>${I.plus}</button></form>
-      </div>
+      </div>`}
       <div class="card"><div class="card-head"><h2>na agenda também aparecem</h2></div><p class="small">os posts agendados no calendário de conteúdo (@adudasoligo, @seguenalida e clientes) e as tarefas da LIDA com prazo na semana. eles ficam só aqui, não vão pro google.</p>${!AG.err ? `<details style="margin-top:12px"><summary class="small">como compartilhar mais agendas</summary>${agendaSetup()}</details>` : ''}</div>
     </section>
   </div>`;
@@ -2640,6 +2676,7 @@ function viewAgenda(esp) {
 async function criarEvento() {
   const m = S.modal; if (!m || !mcpNs) { toast('a agenda só funciona com o painel aberto no claude'); return; }
   if (!String(m.titulo || '').trim() || !m.data) { toast('título e data são obrigatórios'); return; }
+  if (window.__ADMIN__) { window.open(googleNovoEvento(m), '_blank', 'noopener'); closeModal(); toast('abri o google agenda com o evento preenchido. é só salvar lá.'); setTimeout(() => { AG.data = {}; render(); }, 60000); return; }
   const allDay = !!m.diaTodo;
   const ini = allDay ? `${m.data}T00:00:00` : `${m.data}T${m.inicio || '09:00'}:00`;
   let fim = allDay ? `${iso(addDays(parseIso(m.data), 1))}T00:00:00` : `${m.data}T${m.fim || m.inicio || '10:00'}:00`;
@@ -3111,6 +3148,9 @@ const CB = { compras: null, caixa: null, loading: false, err: null, errCode: '',
 const nid = v => (String(v || '').match(/[0-9a-f]{32}/) || [])[0] || '';
 function cbErr(e) {
   const c = e && e.code; const m = String((e && e.message) || '');
+  if (c === 'admin_notion_sem_chave') return ['pendente', 'falta a chave do notion: salva NOTION_TOKEN nos secrets do supabase (passo a passo no chat).'];
+  if (c === 'admin_notion_chave') return ['other', 'o notion recusou a chave salva em NOTION_TOKEN. confere se copiou o token inteiro.'];
+  if (c === 'admin_notion_sem_acesso') return ['other', 'a integração "painel duda" ainda não enxerga as bases do combinado. no notion, abre compras e caixa › ••• › conexões › adiciona "painel duda".'];
   if (c === 'admin_pendente') return ['pendente', 'as finanças do combinado ainda vão ser ligadas neste painel. por enquanto, confere direto no combinado.'];
   if (c === 'server_not_connected') return ['noconn', 'o notion não tá conectado no claude, e é dele que o combinado lê. conecta em configurações › conectores.'];
   if (c === 'needs_reauth') return ['reauth', 'a conexão do notion expirou. reconecta em configurações › conectores do claude.'];
@@ -3467,7 +3507,7 @@ function pessoalNoPainel() {
   const metas = rows('metas').filter(x => x.esp === 'pessoal' && !(x.tipo === 'marco' && x.feito)).slice(0, 3);
   const pct = x => x.tipo === 'marco' ? (x.feito ? 1 : 0) : num(x.alvo) ? Math.min(1, num(x.atual) / num(x.alvo)) : 0;
   const evLi = ev => `<div class="li"><div class="date-badge" style="width:58px"><b style="font-size:13px">${esc(evTime(ev).split('–')[0])}</b><span>${evDay(ev) === t ? 'hoje' : esc(fmtShort(evDay(ev)))}</span></div><div class="li-body"><span class="li-title">${esc(ev.summary || '(sem título)')}</span>${ev.location ? `<span class="tiny muted">${esc(ev.location)}</span>` : ''}</div></div>`;
-  const agenda = AG.err ? `<p class="small muted">${esc(AG.err)}</p>${AG.errCode === 'notshared' ? '<a class="small" href="#eu-agenda">como ligar a agenda</a>' : ''}`
+  const agenda = AG.err ? `<p class="small muted">${esc(AG.err)}</p>${AG.errCode === 'notshared' || AG.errCode === 'semical' ? '<a class="small" href="#eu-agenda">como ligar a agenda</a>' : ''}`
     : !evs ? '<p class="small muted">carregando a agenda…</p>'
     : hoje.length ? `<div class="list">${hoje.slice(0, 4).map(evLi).join('')}</div>${hoje.length > 4 ? `<p class="tiny muted">e mais ${hoje.length - 4}</p>` : ''}`
     : `<p class="small muted" style="margin-bottom:8px">nada marcado pra hoje.</p>${prox.length ? `<div class="list">${prox.map(evLi).join('')}</div>` : ''}`;
@@ -3496,7 +3536,7 @@ function viewHoje() {
   return `<div class="page">
     <section class="hero"><div class="dots"></div><div><p class="label slash">vida pessoal · ${esc(fmtLong(new Date()))}</p><h2 style="margin-top:8px">${saud}, <span class="hl">duda</span>.</h2><p>${evs ? `${hoje.length ? `${hoje.length} ${hoje.length === 1 ? 'compromisso' : 'compromissos'} hoje` : 'agenda livre hoje'}, ` : ''}${sem.length} de ${eucfg().metaTreinos} treinos na semana${lendo.length ? `, lendo ${esc(lendo[0].titulo)}` : ''}.</p></div><div class="row"><a class="btn pink" href="#eu-agenda">ver agenda</a></div></section>
     <section class="grid g-main">
-      <div class="card"><div class="card-head"><h2>hoje</h2><a href="#eu-agenda">semana</a></div>${AG.err ? `<p class="small muted">${esc(AG.err)}</p>${AG.errCode === 'notshared' ? agendaSetup() : ''}` : !evs ? '<p class="small muted">carregando a agenda…</p>' : hoje.length ? `<div class="list">${hoje.map(ev => `<div class="li"><div class="date-badge" style="width:64px"><b style="font-size:14px">${esc(evTime(ev).split('–')[0])}</b><span>${esc(ev.organizer && ev.organizer.displayName ? ev.organizer.displayName.slice(0, 10) : '')}</span></div><div class="li-body"><span class="li-title">${esc(ev.summary || '(sem título)')}</span>${ev.location ? `<span class="tiny muted">${esc(ev.location)}</span>` : ''}</div></div>`).join('')}</div>` : '<p class="small muted">nada marcado pra hoje.</p>'}</div>
+      <div class="card"><div class="card-head"><h2>hoje</h2><a href="#eu-agenda">semana</a></div>${AG.err ? `<p class="small muted">${esc(AG.err)}</p>${AG.errCode === 'notshared' ? agendaSetup() : AG.errCode === 'semical' ? icalSetup() : ''}` : !evs ? '<p class="small muted">carregando a agenda…</p>' : hoje.length ? `<div class="list">${hoje.map(ev => `<div class="li"><div class="date-badge" style="width:64px"><b style="font-size:14px">${esc(evTime(ev).split('–')[0])}</b><span>${esc(ev.organizer && ev.organizer.displayName ? ev.organizer.displayName.slice(0, 10) : '')}</span></div><div class="li-body"><span class="li-title">${esc(ev.summary || '(sem título)')}</span>${ev.location ? `<span class="tiny muted">${esc(ev.location)}</span>` : ''}</div></div>`).join('')}</div>` : '<p class="small muted">nada marcado pra hoje.</p>'}</div>
       <div class="stack" style="gap:20px">
         <a class="card tile" href="#eu-treinos" style="text-decoration:none"><span class="label">treinos da semana</span><span class="num">${sem.length}<span style="font-size:20px"> / ${eucfg().metaTreinos}</span></span><div class="progress"><span style="width:${Math.min(100, sem.length / eucfg().metaTreinos * 100)}%"></span></div></a>
         <a class="card tile" href="#eu-financas" style="text-decoration:none">${combTileBody(true)}</a>
@@ -3587,6 +3627,7 @@ async function hubAct(a, t, ev) {
     case 'h-ag-today': AG.ref = mondayOf(new Date()); return true;
     case 'h-ag-refresh': case 'h-ag-retry': { AG.err = null; const mon = AG.ref; await fetchAgenda(iso(mon), iso(addDays(mon, 6)), true); return true; }
     case 'h-ev-new': openModal({ type: 'h-evento', data: t.dataset.date || today(), inicio: '09:00', fim: '10:00', agenda: eucfg().calendarios[0] }); return false;
+    case 'h-ical-del': { const l = icals().filter((_, i) => i !== Number(t.dataset.i)); await saveCfg('agenda', { icals: l }); AG.data = {}; AG.err = null; AG.errAt = 0; render(); return true; }
     case 'h-cal-del': { const c = eucfg().calendarios.filter((_, i) => i !== Number(t.dataset.i)); await saveCfg('pessoal', { calendarios: c }); AG.data = {}; return true; }
     case 'migrar': await migrarTudo(); return true;
     case 'sair': if (window.painelSair) window.painelSair(); return true;
@@ -3726,6 +3767,12 @@ async function hubSubmit(name, f) {
       closeModal(); return true;
     }
     case 'h-evento': await criarEvento(); return true;
+    case 'h-ical-add': {
+      const u = String(v('ical') || '').trim().replace(/^webcal:/, 'https:');
+      if (!ICAL_RE.test(u)) { toast('cola o endereço secreto no formato iCal: começa com https://calendar.google.com e termina em .ics'); return true; }
+      await saveCfg('agenda', { icals: [...icals().filter(x => x.url !== u), { url: u }] });
+      AG.data = {}; AG.err = null; AG.errCode = ''; AG.errAt = 0; clearIds('ical-add', 'ical-add2'); toast('agenda ligada'); render(); return true;
+    }
     case 'h-cal-add': {
       const c = v('cal'); if (!c || !/@/.test(c)) { toast('cola o id da agenda (ele tem um @)'); return true; }
       await saveCfg('pessoal', { calendarios: [...new Set([...eucfg().calendarios, c])] }); AG.data = {}; clearIds('cal-add'); toast('agenda adicionada'); return true;
