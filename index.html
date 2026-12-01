@@ -772,6 +772,13 @@ body[data-space="lida"] .side .btn.pink{background:var(--pill);border-color:var(
 body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;color:var(--pill-ink)}
 .stack>.tile:nth-child(odd){background:linear-gradient(160deg,var(--b1a),var(--b1b));--art:var(--b1c);border-color:rgba(255,255,255,.6)}
 .stack>.tile:nth-child(even){background:linear-gradient(160deg,var(--b2a),var(--b2b));--art:var(--b2c);border-color:rgba(255,255,255,.6)}
+/* agendas: cada uma com sua cor da marca */
+.evc:not(.post):not(.task){background:var(--ev-bg,var(--azure));border-left-color:var(--ev-bar,var(--horizon))}
+.evc .tiny.muted{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cal-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:-4px 0 14px;font-size:12px;color:var(--muted)}
+.cal-leg span{display:inline-flex;align-items:center;gap:7px}
+.cal-leg i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.cal-sw{width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line-strong);cursor:pointer;flex:none;padding:0;margin-right:4px}
 
 #login-gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:radial-gradient(60vmax 40vmax at 100% -10%,rgba(251,79,142,.18),transparent 60%),radial-gradient(50vmax 40vmax at -10% 110%,rgba(232,232,90,.28),transparent 60%),#fbf7f2;color:#4a0f19}
 #login-gate .lg-box{width:min(400px,100%);text-align:center}
@@ -806,7 +813,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=639d4684"></script>
+<script src="shim.js?v=d53a9779"></script>
 <script>
 (() => {
 'use strict';
@@ -2607,6 +2614,28 @@ function agendaSetup() {
     <span class="muted">o painel lê e cria eventos pela conexão do google agenda que tá no claude, que hoje é a conta do tom.</span>
   </div>`;
 }
+const CAL_CORES = [
+  { nome: 'céu', bg: '#eaf2fd', bar: '#76a6ed' },
+  { nome: 'vinho', bg: '#f7e6e9', bar: '#a72536' },
+  { nome: 'linho', bg: '#f6eee6', bar: '#c49a83' },
+  { nome: 'lavanda', bg: '#f0f0ff', bar: '#6f6cf3' },
+  { nome: 'ameixa', bg: '#efe3e5', bar: '#4a0f19' },
+  { nome: 'manteiga', bg: '#fbf7dc', bar: '#cfc24e' },
+  { nome: 'blush', bg: '#fdeef2', bar: '#e0819f' },
+];
+function calIdx(k) { k = String(k || ''); if (/^ical\d+$/.test(k)) return Number(k.slice(4)); const i = eucfg().calendarios.indexOf(k); return i < 0 ? 0 : i; }
+function calCor(k) {
+  const i = calIdx(k); const l = window.__ADMIN__ ? icals() : [];
+  return CAL_CORES.find(c => l[i] && c.nome === l[i].cor) || CAL_CORES[i % CAL_CORES.length];
+}
+function calNomes() { const n = {}; Object.values(AG.data || {}).forEach(evs => (evs || []).forEach(ev => { if (ev._cal && !n[ev._cal]) n[ev._cal] = ev._calName || ev._cal; })); return n; }
+const evStyle = ev => { const c = calCor(ev._cal); return `style="--ev-bg:${c.bg};--ev-bar:${c.bar}"`; };
+function calLegenda(evs) {
+  const ks = [...new Set((evs || []).map(ev => ev._cal).filter(Boolean))].sort((a, b) => calIdx(a) - calIdx(b));
+  if (ks.length < 2) return '';
+  const n = calNomes();
+  return `<div class="cal-leg">${ks.map(k => { const c = calCor(k); return `<span><i style="background:${c.bar}"></i>${esc(n[k] || k)}</span>`; }).join('')}</div>`;
+}
 const ICAL_RE = /^https:\/\/calendar\.google\.com\/calendar\/ical\/\S+\.ics$/;
 const icals = () => ((D.config.agenda || {}).icals || []).filter(x => x && x.url);
 function icalSetup() {
@@ -2622,9 +2651,9 @@ function icalSetup() {
 }
 function icalCard() {
   const l = icals();
-  const nomes = {}; Object.values(AG.data || {}).forEach(evs => (evs || []).forEach(ev => { if (ev._cal && ev._calName && !nomes[ev._cal]) nomes[ev._cal] = ev._calName; }));
+  const nomes = calNomes();
   return `<div class="card"><div class="card-head"><h2>agendas ligadas</h2></div>
-    ${l.length ? `<div class="list">${l.map((x, i) => `<div class="li"><div class="li-body"><span class="li-title">${esc(x.nome || nomes[`ical${i}`] || `agenda ${i + 1}`)}</span><span class="tiny muted">endereço secreto …${esc(x.url.slice(-18, -4))}</span></div><button class="icon-btn" data-act="h-ical-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button></div>`).join('')}</div>` : '<p class="small muted">nenhuma agenda ligada ainda.</p>'}
+    ${l.length ? `<div class="list">${l.map((x, i) => `<div class="li"><button class="cal-sw" data-act="h-ical-cor" data-i="${i}" style="background:${calCor(`ical${i}`).bar}" aria-label="trocar a cor da agenda" title="trocar a cor"></button><div class="li-body"><span class="li-title">${esc(x.nome || nomes[`ical${i}`] || `agenda ${i + 1}`)}</span><span class="tiny muted">endereço secreto …${esc(x.url.slice(-18, -4))}</span></div><button class="icon-btn" data-act="h-ical-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button></div>`).join('')}</div>` : '<p class="small muted">nenhuma agenda ligada ainda.</p>'}
     <form class="row" data-form="h-ical-add" style="margin-top:10px;flex-wrap:nowrap"><input type="url" id="ical-add2" name="ical" placeholder="cola aqui o endereço secreto de outra agenda (.ics)" autocomplete="off"><button class="btn sm">${I.plus}</button></form>
   </div>`;
 }
@@ -2654,12 +2683,13 @@ function viewAgenda(esp) {
     ${head(`${esp === 'lida' ? 'lida' : 'vida pessoal'} · sincronizada com o google agenda`, 'agenda', `<button class="btn ghost" data-act="h-ag-refresh">atualizar</button><button class="btn" data-act="h-ev-new">${I.plus}evento</button>`)}
     ${agendaErrorBox()}
     <div class="cal-bar"><button class="icon-btn" data-act="h-ag-nav" data-d="-1" aria-label="semana anterior">${I.left}</button><h2>${mon.getDate()} ${MESES[mon.getMonth()].slice(0, 3)} – ${sun.getDate()} ${MESES[sun.getMonth()].slice(0, 3)}</h2><button class="icon-btn" data-act="h-ag-nav" data-d="1" aria-label="próxima semana">${I.right}</button><button class="btn quiet sm" data-act="h-ag-today">hoje</button><span class="spacer"></span>${loading ? '<span class="small muted">carregando a agenda…</span>' : ''}</div>
+    ${calLegenda(evs)}
     <div class="weekview">${Array.from({ length: 7 }, (_, i) => {
       const d = addDays(mon, i); const s = iso(d);
       const dayEvs = (evs || []).filter(ev => evDay(ev) === s);
       return `<div class="wcol ${s === t ? 'today' : ''}">
         <div class="wday-head"><span class="label">${DOW[i]}</span><b class="display" style="font-size:22px">${d.getDate()}</b></div>
-        ${dayEvs.map(ev => `<a class="evc" ${safeUrl(ev.htmlLink) ? `href="${esc(safeUrl(ev.htmlLink))}" target="_blank" rel="noopener"` : ''}><span class="tiny">${esc(evTime(ev))}</span><b>${esc(ev.summary || '(sem título)')}</b>${ev.location ? `<span class="tiny muted">${esc(ev.location)}</span>` : ''}${ev.organizer && ev.organizer.displayName ? `<span class="tiny muted">${esc(ev.organizer.displayName)}</span>` : ''}</a>`).join('')}
+        ${dayEvs.map(ev => `<a class="evc" ${evStyle(ev)} ${safeUrl(ev.htmlLink) ? `href="${esc(safeUrl(ev.htmlLink))}" target="_blank" rel="noopener"` : ''}><span class="tiny">${esc(evTime(ev))}</span><b>${esc(ev.summary || '(sem título)')}</b>${ev.location ? `<span class="tiny muted">${esc(ev.location)}</span>` : ''}</a>`).join('')}
         ${posts.filter(c => c.data === s).map(c => `<div role="button" tabindex="0" class="evc post" data-act="open-card" data-id="${esc(c.id)}"><span class="tiny">post · ${esc(nomeEsp(c.cliente || 'duda'))}</span><b>${esc(c.titulo)}</b></div>`).join('')}
         ${tarefas.filter(x => x.prazo === s).map(x => `<div class="evc task"><span class="tiny">tarefa</span><b>${esc(x.titulo)}</b></div>`).join('')}
         <button class="btn quiet sm" data-act="h-ev-new" data-date="${s}">${I.plus}</button>
@@ -3628,6 +3658,15 @@ async function hubAct(a, t, ev) {
     case 'h-ag-today': AG.ref = mondayOf(new Date()); return true;
     case 'h-ag-refresh': case 'h-ag-retry': { AG.err = null; const mon = AG.ref; await fetchAgenda(iso(mon), iso(addDays(mon, 6)), true); return true; }
     case 'h-ev-new': openModal({ type: 'h-evento', data: t.dataset.date || today(), inicio: '09:00', fim: '10:00', agenda: eucfg().calendarios[0] }); return false;
+    case 'h-ical-cor': {
+      const i = Number(t.dataset.i); const l = icals().map(x => ({ ...x }));
+      if (!l[i]) return true;
+      const atual = CAL_CORES.indexOf(calCor(`ical${i}`));
+      const usadas = new Set(l.map((_, j) => j !== i && calCor(`ical${j}`).nome));
+      let n = atual; for (let k = 0; k < CAL_CORES.length; k++) { n = (n + 1) % CAL_CORES.length; if (!usadas.has(CAL_CORES[n].nome)) break; }
+      l[i].cor = CAL_CORES[n].nome;
+      await saveCfg('agenda', { icals: l }); render(); return true;
+    }
     case 'h-ical-del': { const l = icals().filter((_, i) => i !== Number(t.dataset.i)); await saveCfg('agenda', { icals: l }); AG.data = {}; AG.err = null; AG.errAt = 0; render(); return true; }
     case 'h-cal-del': { const c = eucfg().calendarios.filter((_, i) => i !== Number(t.dataset.i)); await saveCfg('pessoal', { calendarios: c }); AG.data = {}; return true; }
     case 'migrar': await migrarTudo(); return true;
