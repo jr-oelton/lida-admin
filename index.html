@@ -776,8 +776,12 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 .evc:not(.post):not(.task){background:var(--ev-bg,var(--azure));border-left-color:var(--ev-bar,var(--horizon))}
 .evc .tiny.muted{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cal-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:-4px 0 14px;font-size:12px;color:var(--muted)}
-.cal-leg span{display:inline-flex;align-items:center;gap:7px}
-.cal-leg i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.cal-leg{align-items:center}
+.cal-leg button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--paper);color:var(--text);border-radius:999px;padding:5px 12px 5px 9px;font:inherit;font-size:12px;cursor:pointer;transition:opacity .2s,background .2s}
+.cal-leg button:hover{background:var(--wash)}
+.cal-leg button.off{opacity:.5;text-decoration:line-through}
+.cal-leg i{width:10px;height:10px;border-radius:50%;display:inline-block;border:2px solid}
+.cal-leg button.off i{background:transparent!important}
 .cal-sw{width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line-strong);cursor:pointer;flex:none;padding:0;margin-right:4px}
 
 #login-gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:radial-gradient(60vmax 40vmax at 100% -10%,rgba(251,79,142,.18),transparent 60%),radial-gradient(50vmax 40vmax at -10% 110%,rgba(232,232,90,.28),transparent 60%),#fbf7f2;color:#4a0f19}
@@ -813,7 +817,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=7062410a"></script>
+<script src="shim.js?v=2843a9f4"></script>
 <script>
 (() => {
 'use strict';
@@ -1025,6 +1029,13 @@ async function boot() {
   db = d; sample = s; assets = a; mcpNs = m; mcpTried = true;
   if (sample) {
     try { const lim = await sample.limits(); if (lim && lim.modelTiers && lim.modelTiers.includes('inherit')) tier = 'inherit'; } catch (_) { /* fica no padrão */ }
+  }
+  if (!window.__ADMIN__ && mcpNs) {
+    const sd = dbCompartilhado();
+    if (await sd.iniciar()) {
+      db = sd; window.__COMPARTILHADO__ = true;
+      if (a) { const up = a.upload.bind(a); assets = { ...a, upload: async f => { const r = await up(f); copiarBlobProAdmin(r.id, f); return r; } }; }
+    }
   }
   if (!db) { S.conn = 'off'; render(); return; }
   Object.keys(D).forEach(listen);
@@ -2602,7 +2613,7 @@ function eventsIn(from, to) {
   const d = AG.data[agKey(from, to)];
   if (!d) { fetchAgenda(from, to); return null; }
   const seen = new Set();
-  return sortBy(d.filter(ev => { if (seen.has(ev.id)) return false; seen.add(ev.id); return ev.status !== 'cancelled'; }), ev => (evStart(ev) || 0).valueOf());
+  return sortBy(d.filter(ev => { if (seen.has(ev.id)) return false; seen.add(ev.id); return ev.status !== 'cancelled' && !calOculta(ev._cal); }), ev => (evStart(ev) || 0).valueOf());
 }
 function agendaSetup() {
   return `<div class="asks small" style="display:flex;flex-direction:column;gap:8px">
@@ -2629,12 +2640,18 @@ function calCor(k) {
   return CAL_CORES.find(c => l[i] && c.nome === l[i].cor) || CAL_CORES[i % CAL_CORES.length];
 }
 function calNomes() { const n = {}; Object.values(AG.data || {}).forEach(evs => (evs || []).forEach(ev => { if (ev._cal && !n[ev._cal]) n[ev._cal] = ev._calName || ev._cal; })); return n; }
+function calKeys() { return window.__ADMIN__ ? icals().map((_, i) => `ical${i}`) : eucfg().calendarios; }
+function calOculta(k) {
+  k = String(k || '');
+  if (/^ical\d+$/.test(k)) { const x = icals()[Number(k.slice(4))]; return !!(x && x.oculta); }
+  return ((D.config.agenda || {}).ocultas || []).includes(k);
+}
 const evStyle = ev => { const c = calCor(ev._cal); return `style="--ev-bg:${c.bg};--ev-bar:${c.bar}"`; };
-function calLegenda(evs) {
-  const ks = [...new Set((evs || []).map(ev => ev._cal).filter(Boolean))].sort((a, b) => calIdx(a) - calIdx(b));
+function calLegenda() {
+  const ks = calKeys();
   if (ks.length < 2) return '';
-  const n = calNomes();
-  return `<div class="cal-leg">${ks.map(k => { const c = calCor(k); return `<span><i style="background:${c.bar}"></i>${esc(n[k] || k)}</span>`; }).join('')}</div>`;
+  const n = calNomes(); const l = window.__ADMIN__ ? icals() : [];
+  return `<div class="cal-leg" role="group" aria-label="agendas visíveis">${ks.map((k, i) => { const c = calCor(k); const off = calOculta(k); const nome = (l[i] && l[i].nome) || n[k] || (window.__ADMIN__ ? `agenda ${i + 1}` : k); return `<button type="button" class="${off ? 'off' : ''}" data-act="h-cal-vis" data-k="${esc(k)}" aria-pressed="${!off}" title="${off ? 'mostrar' : 'esconder'} ${esc(nome)}"><i style="background:${c.bar};border-color:${c.bar}"></i>${esc(nome)}</button>`; }).join('')}<span class="tiny muted">toca pra esconder ou mostrar</span></div>`;
 }
 const ICAL_RE = /^https:\/\/calendar\.google\.com\/calendar\/ical\/\S+\.ics$/;
 const icals = () => ((D.config.agenda || {}).icals || []).filter(x => x && x.url);
@@ -2683,7 +2700,7 @@ function viewAgenda(esp) {
     ${head(`${esp === 'lida' ? 'lida' : 'vida pessoal'} · sincronizada com o google agenda`, 'agenda', `<button class="btn ghost" data-act="h-ag-refresh">atualizar</button><button class="btn" data-act="h-ev-new">${I.plus}evento</button>`)}
     ${agendaErrorBox()}
     <div class="cal-bar"><button class="icon-btn" data-act="h-ag-nav" data-d="-1" aria-label="semana anterior">${I.left}</button><h2>${mon.getDate()} ${MESES[mon.getMonth()].slice(0, 3)} – ${sun.getDate()} ${MESES[sun.getMonth()].slice(0, 3)}</h2><button class="icon-btn" data-act="h-ag-nav" data-d="1" aria-label="próxima semana">${I.right}</button><button class="btn quiet sm" data-act="h-ag-today">hoje</button><span class="spacer"></span>${loading ? '<span class="small muted">carregando a agenda…</span>' : ''}</div>
-    ${calLegenda(evs)}
+    ${calLegenda()}
     <div class="weekview">${Array.from({ length: 7 }, (_, i) => {
       const d = addDays(mon, i); const s = iso(d);
       const dayEvs = (evs || []).filter(ev => evDay(ev) === s);
@@ -3315,6 +3332,61 @@ async function supaSql(q, solto) {
   if (!Array.isArray(rows)) { if (solto) { const t = JSON.stringify(r || null) || ''; if (/error|erro/i.test(t.slice(0, 400))) throw { code: 'sql', message: t.slice(0, 200) }; return []; } throw { code: 'formato', message: (JSON.stringify(r || null) || '').slice(0, 160) }; }
   return rows;
 }
+/* painel do Claude: lê e grava no mesmo banco do admin (Supabase), pela conexão do Claude.
+   assim o estúdio, que só roda aqui, salva direto onde o admin lê. */
+function dbCompartilhado() {
+  const subs = {}; const pend = {}; let dados = null; let carregando = null; let tm = null;
+  const emitir = col => {
+    const m = (dados && dados[col]) || {};
+    const docs = Object.entries(m).map(([id, d]) => ({ id, exists: true, data: () => d }));
+    (subs[col] || []).forEach(s => { try { s.next({ docs, metadata: { fromCache: false } }); } catch (_) { /* segue */ } });
+  };
+  const aplicaPend = () => Object.entries(pend).forEach(([k, v]) => { const [c, id] = k.split('\u0001'); dados[c] = dados[c] || {}; if (v === null) delete dados[c][id]; else dados[c][id] = v; });
+  async function carregar() {
+    if (carregando) return carregando;
+    carregando = (async () => {
+      try {
+        const rows = await supaSql('select colecao, id, dados from public.painel_docs;');
+        const novo = {}; rows.forEach(r => { (novo[r.colecao] = novo[r.colecao] || {})[r.id] = r.dados; });
+        dados = novo; aplicaPend(); Object.keys(subs).forEach(emitir);
+        return true;
+      } catch (e) {
+        Object.values(subs).forEach(l => l.forEach(s => s.error && s.error({ code: 'unavailable', message: (e && e.message) || '' })));
+        throw e;
+      } finally { carregando = null; }
+    })();
+    return carregando;
+  }
+  const ciclo = () => { clearTimeout(tm); tm = setTimeout(async () => { if (document.visibilityState === 'visible') { try { await carregar(); } catch (_) { /* tenta no próximo */ } } ciclo(); }, 120000); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && dados) carregar().catch(() => {}); });
+  const escreve = async (col, id, v) => {
+    const k = col + '\u0001' + id; pend[k] = v;
+    dados = dados || {}; dados[col] = dados[col] || {}; if (v === null) delete dados[col][id]; else dados[col][id] = v; emitir(col);
+    try {
+      if (v === null) await supaSql(`select public.painel_apagar(${sqlTxt(col)}, ${sqlTxt(id)}) as n;`);
+      else await supaSql(`select public.painel_importar(${sqlTxt(col)}, ${sqlJson([{ id, dados: v }])}) as n;`, true);
+    } catch (e) { delete pend[k]; carregar().catch(() => {}); throw { code: 'unavailable', message: (e && e.message) || '' }; }
+    if (pend[k] === v) delete pend[k];
+  };
+  return {
+    async iniciar() { try { await carregar(); ciclo(); return true; } catch (_) { return false; } },
+    collection(col) {
+      return {
+        doc(id) { return { set: d => escreve(col, id, JSON.parse(JSON.stringify(d))), delete: () => escreve(col, id, null) }; },
+        onSnapshot(next, error) { (subs[col] = subs[col] || []).push({ next, error }); if (dados) emitir(col); return () => { subs[col] = subs[col].filter(x => x.next !== next); }; },
+      };
+    },
+  };
+}
+// imagem enviada pelo painel do Claude: guarda uma cópia no banco pra aparecer no admin também
+async function copiarBlobProAdmin(id, file) {
+  try {
+    if (!file || file.size > 12000000) return;
+    const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(file); });
+    const P = 120000;
+    for (let i = 0, k = 0; i < b64.length; i += P, k++) await supaSql(`select public.painel_importar_blob_parte(${sqlTxt(id)}, ${sqlTxt(file.type || 'image/jpeg')}, ${k}, ${sqlTxt(b64.slice(i, i + P))}) as n;`, true);
+  } catch (_) { /* a imagem continua no claude */ }
+}
 function ptErr(e) {
   const c = e && e.code;
   if (c === 'server_not_connected') return 'o supabase não tá conectado no claude desta conta. conecta em configurações › conectores.';
@@ -3658,6 +3730,12 @@ async function hubAct(a, t, ev) {
     case 'h-ag-today': AG.ref = mondayOf(new Date()); return true;
     case 'h-ag-refresh': case 'h-ag-retry': { AG.err = null; const mon = AG.ref; await fetchAgenda(iso(mon), iso(addDays(mon, 6)), true); return true; }
     case 'h-ev-new': openModal({ type: 'h-evento', data: t.dataset.date || today(), inicio: '09:00', fim: '10:00', agenda: eucfg().calendarios[0] }); return false;
+    case 'h-cal-vis': {
+      const k = t.dataset.k;
+      if (/^ical\d+$/.test(k)) { const l = icals().map(x => ({ ...x })); const i = Number(k.slice(4)); if (l[i]) { l[i].oculta = !l[i].oculta; await saveCfg('agenda', { icals: l }); } }
+      else { const o = new Set((D.config.agenda || {}).ocultas || []); if (o.has(k)) o.delete(k); else o.add(k); await saveCfg('agenda', { ocultas: [...o] }); }
+      render(); return true;
+    }
     case 'h-ical-cor': {
       const i = Number(t.dataset.i); const l = icals().map(x => ({ ...x }));
       if (!l[i]) return true;
@@ -3906,7 +3984,7 @@ function render() {
   }
   const banner = S.conn === 'off' ? '<div class="banner" style="max-width:1240px;margin:0 auto 16px">os dados não estão conectados. recarrega a página; se continuar, entra de novo.</div>'
     : S.conn === 'slow' && !S.loaded ? '<div class="banner" style="max-width:1240px;margin:0 auto 16px">os dados tão demorando pra chegar. se não aparecerem, recarrega a página.</div>' : '';
-  const mudou = !window.__ADMIN__ && (D.config.admin || {}).migradoEm && location.hash !== '#migrar' ? `<div class="banner" style="max-width:1240px;margin:0 auto 16px">o painel agora mora em <a href="${ADMIN_URL}" target="_blank" rel="noopener">admin.seguenalida.com.br</a>. o que tu mudar aqui não vai pra lá; se precisar, abre #migrar e copia de novo.</div>` : '';
+  const mudou = !window.__ADMIN__ && !window.__COMPARTILHADO__ && (D.config.admin || {}).migradoEm && location.hash !== '#migrar' ? `<div class="banner" style="max-width:1240px;margin:0 auto 16px">o painel agora mora em <a href="${ADMIN_URL}" target="_blank" rel="noopener">admin.seguenalida.com.br</a>. o que tu mudar aqui não vai pra lá; se precisar, abre #migrar e copia de novo.</div>` : '';
   main.innerHTML = banner + mudou + html;
   restore(main, snap);
   decorateTiles(main);
