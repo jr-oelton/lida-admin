@@ -1126,7 +1126,7 @@ function renderSide() {
     ${navs}
     <div class="side-foot">
       ${r.ws === 'lida' && VIEWS_LIDA_EMP.includes(r.view) ? `<a class="btn pink" href="#lida-tarefas">${I.plus}nova tarefa</a>` : r.ws === 'eu' ? `<a class="btn pink" href="#eu-treinos">${I.plus}registrar treino</a>` : `<button class="btn pink" data-act="quick-idea">${I.plus}anotar ideia</button>`}
-      <p class="sync ${S.conn}"><i></i>${syncTxt}${window.__ADMIN__ ? ' · <button class="link-sair" data-act="sair">sair</button>' : ''}</p>
+      <p class="sync ${S.conn}"><i></i>${syncTxt}${window.__ADMIN__ ? ' · <button class="link-sair" data-act="senha">senha</button> · <button class="link-sair" data-act="sair">sair</button>' : ''}</p>
     </div>`;
   $('#side').classList.toggle('open', S.menu);
   const tb = document.querySelector('.topbar .wordmark'); if (tb) tb.innerHTML = sp === 'lida' ? '<img src="img/logo-creme.png" alt="LIDA" style="height:30px">' : 'duda soligo<span>.</span>';
@@ -3590,6 +3590,7 @@ async function hubAct(a, t, ev) {
     case 'h-cal-del': { const c = eucfg().calendarios.filter((_, i) => i !== Number(t.dataset.i)); await saveCfg('pessoal', { calendarios: c }); AG.data = {}; return true; }
     case 'migrar': await migrarTudo(); return true;
     case 'sair': if (window.painelSair) window.painelSair(); return true;
+    case 'senha': if (window.painelSenha) window.painelSenha(); return true;
     case 'pt-sync': await portalSync(t.dataset.id, true); return true;
     case 'pt-codigo': { const k = t.dataset.id; const c = cliente(k); if (portalAtivo(c) && PT.sit[k] && PT.sit[k].acesso && PT.conf[k] !== 'codigo') { PT.conf[k] = 'codigo'; return true; } PT.conf[k] = ''; await portalNovoCodigo(k); return true; }
     case 'pt-off': { const k = t.dataset.id; if (PT.conf[k] !== 'off') { PT.conf[k] = 'off'; return true; } PT.conf[k] = ''; await portalDesativar(k); return true; }

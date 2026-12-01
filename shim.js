@@ -19,12 +19,15 @@
   const gate = document.createElement('div'); gate.id = 'login-gate';
   gate.innerHTML = '<div class="lg-box"><div class="lg-mark">duda soligo<span>.</span></div><p class="lg-sub">abrindo o painel</p><div class="lg-wait"></div></div>';
   document.body.appendChild(gate);
+  let modo = 'senha';
   function telaLogin(msg, enviado) {
+    const form = modo === 'senha'
+      ? `<form id="lg-form" data-modo="senha"><label for="lg-email">teu e-mail</label><input id="lg-email" type="email" autocomplete="username" inputmode="email" value="${esc(DONA)}" required><label for="lg-senha">senha</label><input id="lg-senha" type="password" autocomplete="current-password" required><button class="lg-btn" type="submit">entrar</button></form><button class="lg-link" data-lg="link">ainda não tenho senha · entrar por link no e-mail</button>`
+      : `<form id="lg-form" data-modo="link"><label for="lg-email">teu e-mail</label><input id="lg-email" type="email" autocomplete="email" inputmode="email" value="${esc(DONA)}" required><button class="lg-btn" type="submit">mandar link de acesso</button></form><button class="lg-link" data-lg="senha">entrar com senha</button>`;
     gate.innerHTML = `<div class="lg-box">
       <div class="lg-mark">duda soligo<span>.</span></div>
       <p class="lg-sub">painel · lida e vida pessoal</p>
-      ${enviado ? `<p class="lg-ok">mandei um link pra <b>${esc(DONA)}</b>. abre o e-mail neste aparelho e toca em entrar.</p><button class="lg-link" data-lg="voltar">usar outro jeito</button>`
-        : `<form id="lg-form"><label for="lg-email">teu e-mail</label><input id="lg-email" type="email" autocomplete="email" inputmode="email" value="${esc(DONA)}" required><button class="lg-btn" type="submit">mandar link de acesso</button></form>`}
+      ${enviado ? `<p class="lg-ok">mandei um link pra <b>${esc(DONA)}</b>. abre o e-mail <b>neste aparelho</b> e toca em entrar. cada link funciona uma vez só.</p><button class="lg-link" data-lg="senha">voltar</button>` : form}
       <p class="lg-msg" role="alert">${esc(msg || '')}</p></div>`;
     if (!gate.isConnected) document.body.appendChild(gate);
   }
@@ -32,12 +35,19 @@
     e.preventDefault();
     const email = (document.getElementById('lg-email').value || '').trim().toLowerCase();
     if (email !== DONA) { telaLogin('esse painel só abre com o e-mail da dona.'); return; }
-    const btn = gate.querySelector('.lg-btn'); btn.disabled = true; btn.textContent = 'mandando…';
-    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-    if (error) { telaLogin(/rate|seconds|limit/i.test(error.message) ? 'muitos pedidos em pouco tempo. espera uns minutos e tenta de novo.' : `não deu pra mandar o link: ${error.message}`); return; }
+    const btn = gate.querySelector('.lg-btn'); btn.disabled = true;
+    if (e.target.dataset.modo === 'senha') {
+      btn.textContent = 'entrando…';
+      const { error } = await sb.auth.signInWithPassword({ email, password: document.getElementById('lg-senha').value });
+      if (error) telaLogin(/invalid|credentials/i.test(error.message) ? 'senha errada, ou tu ainda não criou uma. pra criar, entra uma vez pelo link e toca em "senha" no menu.' : `não deu pra entrar: ${error.message}`);
+      return;
+    }
+    btn.textContent = 'mandando…';
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
+    if (error) { telaLogin(/rate|seconds|limit/i.test(error.message) ? 'o e-mail de acesso só pode ser mandado 2 vezes por hora. espera um pouco, ou entra com senha num aparelho onde já criou uma.' : `não deu pra mandar o link: ${error.message}`); return; }
     telaLogin('', true);
   });
-  gate.addEventListener('click', e => { if (e.target.closest('[data-lg="voltar"]')) telaLogin(''); });
+  gate.addEventListener('click', e => { const b = e.target.closest('[data-lg]'); if (!b) return; modo = b.dataset.lg === 'link' ? 'link' : 'senha'; telaLogin(''); });
   async function checar(session) {
     if (!session) { telaLogin(''); return; }
     const email = String((session.user && session.user.email) || '').toLowerCase();
@@ -50,6 +60,27 @@
     checar(data.session);
   });
   window.painelSair = () => sb.auth.signOut();
+  /* senha: criada pela própria dona, já logada, pra entrar nos outros aparelhos sem e-mail */
+  window.painelSenha = () => {
+    const ov = document.createElement('div'); ov.id = 'login-gate'; ov.className = 'lg-senha';
+    ov.innerHTML = `<div class="lg-box"><div class="lg-mark">senha<span>.</span></div><p class="lg-sub">pra entrar nos outros aparelhos</p>
+      <form><label for="nv1">nova senha</label><input id="nv1" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="nv2">repete a senha</label><input id="nv2" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="lg-btn" type="submit">salvar senha</button></form><button class="lg-link" data-x>cancelar</button><p class="lg-msg" role="alert"></p></div>`;
+    document.body.appendChild(ov);
+    const msg = t => { ov.querySelector('.lg-msg').textContent = t; };
+    ov.querySelector('[data-x]').onclick = () => ov.remove();
+    ov.querySelector('form').onsubmit = async ev => {
+      ev.preventDefault();
+      const a = ov.querySelector('#nv1').value, b = ov.querySelector('#nv2').value;
+      if (a.length < 8) return msg('usa pelo menos 8 caracteres.');
+      if (a !== b) return msg('as duas senhas não batem.');
+      const { error } = await sb.auth.updateUser({ password: a });
+      if (error) return msg(`não deu pra salvar: ${error.message}`);
+      ov.querySelector('.lg-box').innerHTML = '<div class="lg-mark">pronto<span>.</span></div><p class="lg-ok" style="margin-top:20px">senha salva. nos outros aparelhos, entra com teu e-mail e essa senha.</p><button class="lg-link" data-x>fechar</button>';
+      ov.querySelector('[data-x]').onclick = () => ov.remove();
+    };
+  };
 
   /* ---------- dados (mesma interface do db do Claude) ---------- */
   const cols = {};
