@@ -806,7 +806,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=9f963cde"></script>
+<script src="shim.js?v=639d4684"></script>
 <script>
 (() => {
 'use strict';
@@ -2622,9 +2622,10 @@ function icalSetup() {
 }
 function icalCard() {
   const l = icals();
+  const nomes = {}; Object.values(AG.data || {}).forEach(evs => (evs || []).forEach(ev => { if (ev._cal && ev._calName && !nomes[ev._cal]) nomes[ev._cal] = ev._calName; }));
   return `<div class="card"><div class="card-head"><h2>agendas ligadas</h2></div>
-    ${l.length ? `<div class="list">${l.map((x, i) => `<div class="li"><div class="li-body"><span class="li-title">${esc(x.nome || `agenda ${i + 1}`)}</span><span class="tiny muted">endereço secreto …${esc(x.url.slice(-18, -4))}</span></div><button class="icon-btn" data-act="h-ical-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button></div>`).join('')}</div>` : '<p class="small muted">nenhuma agenda ligada ainda.</p>'}
-    <form class="row" data-form="h-ical-add" style="margin-top:10px;flex-wrap:nowrap"><input type="url" id="ical-add2" name="ical" placeholder="endereço secreto no formato iCal (.ics)" autocomplete="off"><button class="btn sm">${I.plus}</button></form>
+    ${l.length ? `<div class="list">${l.map((x, i) => `<div class="li"><div class="li-body"><span class="li-title">${esc(x.nome || nomes[`ical${i}`] || `agenda ${i + 1}`)}</span><span class="tiny muted">endereço secreto …${esc(x.url.slice(-18, -4))}</span></div><button class="icon-btn" data-act="h-ical-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button></div>`).join('')}</div>` : '<p class="small muted">nenhuma agenda ligada ainda.</p>'}
+    <form class="row" data-form="h-ical-add" style="margin-top:10px;flex-wrap:nowrap"><input type="url" id="ical-add2" name="ical" placeholder="cola aqui o endereço secreto de outra agenda (.ics)" autocomplete="off"><button class="btn sm">${I.plus}</button></form>
   </div>`;
 }
 function googleNovoEvento(m) {
