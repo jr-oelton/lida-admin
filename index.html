@@ -813,7 +813,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=d53a9779"></script>
+<script src="shim.js?v=7062410a"></script>
 <script>
 (() => {
 'use strict';
@@ -2700,7 +2700,7 @@ function viewAgenda(esp) {
         <div class="list">${cals.map((c, i) => `<div class="li"><div class="li-body"><span class="li-title">${esc(c)}</span></div>${cals.length > 1 ? `<button class="icon-btn" data-act="h-cal-del" data-i="${i}" aria-label="tirar agenda">${I.x}</button>` : ''}</div>`).join('')}</div>
         <form class="row" data-form="h-cal-add" style="margin-top:10px;flex-wrap:nowrap"><input type="text" id="cal-add" name="cal" placeholder="id da agenda (ex.: ...@group.calendar.google.com)"><button class="btn sm" ${disabled()}>${I.plus}</button></form>
       </div>`}
-      <div class="card"><div class="card-head"><h2>na agenda também aparecem</h2></div><p class="small">os posts agendados no calendário de conteúdo (@adudasoligo, @seguenalida e clientes) e as tarefas da LIDA com prazo na semana. eles ficam só aqui, não vão pro google.</p>${!AG.err ? `<details style="margin-top:12px"><summary class="small">como compartilhar mais agendas</summary>${agendaSetup()}</details>` : ''}</div>
+      <div class="card"><div class="card-head"><h2>na agenda também aparecem</h2></div><p class="small">os posts agendados no calendário de conteúdo (@adudasoligo, @seguenalida e clientes) e as tarefas da LIDA com prazo na semana. eles ficam só aqui, não vão pro google.</p>${!AG.err ? `${window.__ADMIN__ ? '<p class="small muted" style="margin-top:8px">pra ligar outra agenda, cola o endereço secreto dela no campo de agendas ligadas. a bolinha ao lado do nome troca a cor.</p>' : `<details style="margin-top:12px"><summary class="small">como compartilhar mais agendas</summary>${agendaSetup()}</details>`}` : ''}</div>
     </section>
   </div>`;
 }
