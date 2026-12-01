@@ -2563,6 +2563,7 @@ async function fetchAgenda(from, to, force) {
   if (!mcpNs && !mcpTried) return;
   if (!mcpNs) { AG.err = 'a agenda só funciona com o painel aberto no claude.'; AG.errCode = 'off'; return; }
   if (AG.loading[key] || (AG.data[key] && !force)) return;
+  if (!force && AG.err && (AG.errCode === 'pendente' || Date.now() - (AG.errAt || 0) < 60000)) return;
   AG.loading[key] = true;
   try {
     const all = [];
@@ -2572,7 +2573,7 @@ async function fetchAgenda(from, to, force) {
       evs.forEach(ev => all.push({ ...ev, _cal: cal, _calName: (p && p.summary) || cal }));
     }
     AG.data[key] = all; AG.err = null; AG.errCode = '';
-  } catch (e) { const [c, m] = agErr(e); AG.err = m; AG.errCode = c; }
+  } catch (e) { const [c, m] = agErr(e); AG.err = m; AG.errCode = c; AG.errAt = Date.now(); }
   AG.loading[key] = false;
   renderSoon();
 }
@@ -3236,11 +3237,11 @@ function lerResultado(r) {
   const m = String(t).match(/<untrusted-data-[^>]+>\s*([\s\S]*?)\s*<\/untrusted-data/);
   try { return JSON.parse(m ? m[1] : t); } catch (_) { return null; }
 }
-async function supaSql(q) {
+async function supaSql(q, solto) {
   if (!mcpNs) throw { code: 'off' };
   const r = await mcpNs.callTool(SUPA, 'execute_sql', { project_id: PORTAL_PROJ, query: q });
   const rows = lerResultado(r);
-  if (!Array.isArray(rows)) throw { code: 'formato' };
+  if (!Array.isArray(rows)) { if (solto) { const t = JSON.stringify(r || null) || ''; if (/error|erro/i.test(t.slice(0, 400))) throw { code: 'sql', message: t.slice(0, 200) }; return []; } throw { code: 'formato', message: (JSON.stringify(r || null) || '').slice(0, 160) }; }
   return rows;
 }
 function ptErr(e) {
@@ -3421,28 +3422,33 @@ async function migrarTudo() {
   if (!mcpNs) { MIG.erro = 'a cópia só funciona com o painel aberto no claude.'; return; }
   MIG.rodando = true; MIG.erro = ''; MIG.log = []; MIG.feito = false; renderSoon();
   const log = t => { MIG.log.push(t); renderSoon(); };
+  const errTxt = e => [e && e.code, e && e.message].filter(Boolean).join(': ').slice(0, 220) || String(e).slice(0, 220);
+  let falhas = 0;
   try {
     for (const col of Object.keys(D)) {
       const docs = Object.entries(D[col] || {}).map(([id, dados]) => ({ id, dados }));
       if (!docs.length) continue;
       let lote = [], tam = 0, n = 0;
-      const envia = async () => { if (!lote.length) return; await supaSql(`select public.painel_importar(${sqlTxt(col)}, ${sqlJson(lote)}) as n;`); n += lote.length; lote = []; tam = 0; };
-      for (const d of docs) { const s = JSON.stringify(d).length; if (tam + s > 600000) await envia(); lote.push(d); tam += s; }
-      await envia(); log(`${col}: ${n} copiados`);
+      const envia = async () => { if (!lote.length) return; const l = lote; lote = []; tam = 0; await supaSql(`select public.painel_importar(${sqlTxt(col)}, ${sqlJson(l)}) as n;`, true); n += l.length; };
+      try {
+        for (const d of docs) { const s = JSON.stringify(d).length; if (tam + s > 50000) await envia(); lote.push(d); tam += s; }
+        await envia(); log(`${col}: ${n} copiados`);
+      } catch (e) { falhas++; log(`${col}: parou em ${n} de ${docs.length} (${errTxt(e)})`); }
     }
     const ids = blobsDoPainel(); let ok = 0;
     for (const id of ids) {
       try {
         const r = await fetch('/_blob/' + id); if (!r.ok) throw new Error('http ' + r.status);
-        const b = await r.blob(); if (b.size > 1400000) { log(`imagem ${id.slice(0, 6)} grande demais, pulei`); continue; }
+        const b = await r.blob(); if (b.size > 12000000) { log(`imagem ${id.slice(0, 6)} grande demais, pulei`); continue; }
         const b64 = await new Promise((ok2, no) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(b); });
-        await supaSql(`select public.painel_importar_blob(${sqlTxt(id)}, ${sqlTxt(b.type || 'image/jpeg')}, ${sqlTxt(b64)}) as n;`);
+        const PEDACO = 120000; // múltiplo de 4, cabe numa chamada
+        for (let i = 0, k = 0; i < b64.length; i += PEDACO, k++) await supaSql(`select public.painel_importar_blob_parte(${sqlTxt(id)}, ${sqlTxt(b.type || 'image/jpeg')}, ${k}, ${sqlTxt(b64.slice(i, i + PEDACO))}) as n;`, true);
         ok++; if (ok % 4 === 0 || ok === ids.length) log(`imagens: ${ok} de ${ids.length}`);
-      } catch (e) { log(`imagem ${id.slice(0, 6)} não foi: ${(e && e.message) || 'erro'}`); }
+      } catch (e) { falhas++; log(`imagem ${id.slice(0, 6)} não foi (${errTxt(e)})`); }
     }
-    await saveCfg('admin', { migradoEm: Date.now() });
-    MIG.feito = true; log('pronto. tudo copiado pro painel novo.');
-  } catch (e) { MIG.erro = ptErr(e); }
+    if (falhas) { MIG.erro = `${falhas} parte(s) não foram. me manda um print dessa lista que eu vejo o que houve.`; }
+    else { await saveCfg('admin', { migradoEm: Date.now() }); MIG.feito = true; log('pronto. tudo copiado pro painel novo.'); }
+  } catch (e) { MIG.erro = `${ptErr(e)} (${errTxt(e)})`; }
   MIG.rodando = false; renderSoon();
 }
 function combTileBody(big) {
