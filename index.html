@@ -762,7 +762,7 @@ body[data-space="lida"] .wday.today{background:linear-gradient(170deg,var(--b1a)
 .skel{height:140px;border-radius:18px;background:linear-gradient(90deg,color-mix(in srgb,var(--ink) 4%,transparent),color-mix(in srgb,var(--ink) 8%,transparent),color-mix(in srgb,var(--ink) 4%,transparent));background-size:200% 100%;animation:skel 1.6s linear infinite}
 @keyframes skel{from{background-position:100% 0}to{background-position:-100% 0}}
 
-@media (max-width:900px){.app{background:var(--bg)}.side{border-radius:0 24px 24px 0}.topbar{background:var(--side-b)}}
+@media (max-width:900px){.app{background:var(--bg)}.side{position:fixed;border-radius:0 24px 24px 0}.topbar{background:var(--side-b)}}
 @media (prefers-reduced-motion:reduce){.page.enter>*,.skel{animation:none}.card,.btn,.nav a,.tile-art,.sb-cover .cover,.wday,.pc,.das,.vtile{transition:none}}
 @supports not (backdrop-filter:blur(1px)){.card{background:rgba(255,255,255,.92)}}
 .tile-art{width:96px;height:96px;right:-20px;bottom:-28px;opacity:.36}
@@ -806,7 +806,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=dd0a32ff"></script>
+<script src="shim.js?v=4db0dfcc"></script>
 <script>
 (() => {
 'use strict';
