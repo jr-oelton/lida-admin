@@ -817,7 +817,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=2843a9f4"></script>
+<script src="shim.js?v=87fb171e"></script>
 <script>
 (() => {
 'use strict';
@@ -3400,14 +3400,23 @@ const portalClientes = () => Object.keys(D.clientes).filter(k => portalAtivo(D.c
 function telWhats(c) { let d = String(c.portal && c.portal.whats || c.contato || '').replace(/\D/g, ''); if (!d) return ''; if (d.length <= 11) d = '55' + d; return d; }
 function addDias(s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
 
+// conteúdo de um mês aparece pro cliente a partir do dia 15 do mês anterior (dia ajustável em portal.liberaDia)
+function liberaEm(data, pt) {
+  const m = String(data || '').match(/^(\d{4})-(\d{2})/); if (!m) return '';
+  let y = Number(m[1]), mo = Number(m[2]) - 1; if (mo === 0) { mo = 12; y--; }
+  const dia = Math.min(28, Math.max(1, Number((pt || {}).liberaDia) || 15));
+  return `${y}-${String(mo).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+}
 function portalItens(c, k) {
   const out = [];
   const pt = c.portal || {};
   rows('cards').filter(x => x.cliente === k && x.data && x.status && x.status !== 'ideia').forEach(x => {
     const links = (x.refs || []).map(r => (typeof r === 'string' ? r : r && r.url) || '').filter(u => /^https:\/\//i.test(u));
-    const mostraTexto = ['aprovação', 'agendado', 'publicado', 'gravação'].includes(x.status);
-    out.push({ tipo: 'post', id: x.id, pedir: x.status === 'aprovação', dados: { titulo: x.titulo || '', data: x.data, hora: x.hora || '', canal: x.canal || '', formato: x.formato || '', status: x.status, gancho: mostraTexto ? x.gancho || '' : '', roteiro: mostraTexto ? x.roteiro || '' : '', legenda: ['aprovação', 'agendado', 'publicado'].includes(x.status) ? x.legenda || '' : '', links } });
-    if (x.status === 'gravação') out.push({ tipo: 'gravacao', id: x.id, dados: { titulo: x.titulo || '', data: x.data, prazo: addDias(x.data, -(Number(pt.prazoGravacao) || 4)), formato: x.formato || '', gancho: x.gancho || '', roteiro: x.roteiro || '' } });
+    const mostraTexto = ['roteiro', 'gravação', 'edição', 'aprovação', 'agendado', 'publicado'].includes(x.status);
+    const etapa = x.status === 'roteiro' ? 'roteiro' : 'post';
+    const pedir = x.status === 'aprovação' || (x.status === 'roteiro' && !!String(x.roteiro || '').trim());
+    out.push({ tipo: 'post', id: x.id, pedir, dados: { etapa, libera_em: liberaEm(x.data, pt),  titulo: x.titulo || '', data: x.data, hora: x.hora || '', canal: x.canal || '', formato: x.formato || '', status: x.status, gancho: mostraTexto ? x.gancho || '' : '', roteiro: mostraTexto ? x.roteiro || '' : '', legenda: ['aprovação', 'agendado', 'publicado'].includes(x.status) ? x.legenda || '' : '', links } });
+    if (x.status === 'gravação') out.push({ tipo: 'gravacao', id: x.id, dados: { libera_em: liberaEm(x.data, pt), titulo: x.titulo || '', data: x.data, prazo: addDias(x.data, -(Number(pt.prazoGravacao) || 4)), formato: x.formato || '', gancho: x.gancho || '', roteiro: x.roteiro || '' } });
   });
   rows('lancamentos').filter(l => (l.esp || 'lida') === 'lida' && l.tipo === 'receita' && l.cliente && l.cliente === c.nome).forEach(l => {
     out.push({ tipo: 'financeiro', id: l.id, dados: { descricao: l.descricao || '', valor: num(l.valor), data: l.data || '', status: pago(l) ? 'pago' : 'pendente', nf: l.nf || '' } });
@@ -3429,8 +3438,9 @@ async function aplicarDecisoes(k, decs) {
     const card = D.cards[d.id]; if (!card) continue;
     const marca = `${d.aprovacao}@${d.decidido_em}`; if (card.portalDecisao === marca) continue;
     const quando = d.decidido_em ? new Date(d.decidido_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
-    if (d.aprovacao === 'aprovado') await patch('cards', d.id, { status: card.status === 'aprovação' ? 'agendado' : card.status, portalDecisao: marca });
-    else await patch('cards', d.id, { status: card.status === 'aprovação' ? 'edição' : card.status, portalDecisao: marca, notas: `ajuste pedido pelo cliente em ${quando}: ${d.comentario || ''}\n\n${card.notas || ''}`.trim() });
+    const proxRoteiro = /reels|vídeo|video/i.test(card.formato || '') ? 'gravação' : 'edição';
+    if (d.aprovacao === 'aprovado') await patch('cards', d.id, { status: card.status === 'aprovação' ? 'agendado' : card.status === 'roteiro' ? proxRoteiro : card.status, portalDecisao: marca, ...(card.status === 'roteiro' ? { roteiroAprovadoEm: d.decidido_em || new Date().toISOString() } : {}) });
+    else await patch('cards', d.id, { status: card.status === 'aprovação' ? 'edição' : card.status, portalDecisao: marca, notas: `ajuste pedido pelo cliente${card.status === 'roteiro' ? ' no roteiro' : ''} em ${quando}: ${d.comentario || ''}\n\n${card.notas || ''}`.trim() });
     n++;
   }
   if (n) toast(`${n} ${n === 1 ? 'resposta do cliente chegou' : 'respostas do cliente chegaram'} na esteira`);
