@@ -817,7 +817,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=c63e211f"></script>
+<script src="shim.js?v=9d542163"></script>
 <script>
 (() => {
 'use strict';
@@ -3412,10 +3412,12 @@ function portalItens(c, k) {
   const pt = c.portal || {};
   rows('cards').filter(x => x.cliente === k && x.data && x.status && x.status !== 'ideia').forEach(x => {
     const links = (x.refs || []).map(r => (typeof r === 'string' ? r : r && r.url) || '').filter(u => /^https:\/\//i.test(u));
+    // imagens enviadas como referência visual: vão como referência interna, e a área do cliente busca pelo próprio acesso
+    const visuais = (x.refs || []).filter(r => r && typeof r === 'object' && (r.assetId || String(r.src || '').startsWith('sb:'))).map(r => ({ ref: String(r.src || '').startsWith('sb:') ? r.src : 'blob:' + r.assetId, nota: r.nota || '' }));
     const mostraTexto = ['roteiro', 'gravação', 'edição', 'aprovação', 'agendado', 'publicado'].includes(x.status);
     const etapa = x.status === 'roteiro' ? 'roteiro' : 'post';
     const pedir = x.status === 'aprovação' || x.status === 'roteiro';
-    out.push({ tipo: 'post', id: x.id, pedir, dados: { etapa, libera_em: liberaEm(x.data, pt),  titulo: x.titulo || '', data: x.data, hora: x.hora || '', canal: x.canal || '', formato: x.formato || '', status: x.status, gancho: mostraTexto ? x.gancho || '' : '', roteiro: mostraTexto ? x.roteiro || '' : '', legenda: ['aprovação', 'agendado', 'publicado'].includes(x.status) ? x.legenda || '' : '', links } });
+    out.push({ tipo: 'post', id: x.id, pedir, dados: { etapa, libera_em: liberaEm(x.data, pt),  titulo: x.titulo || '', data: x.data, hora: x.hora || '', canal: x.canal || '', formato: x.formato || '', status: x.status, gancho: mostraTexto ? x.gancho || '' : '', roteiro: mostraTexto ? x.roteiro || '' : '', legenda: ['aprovação', 'agendado', 'publicado'].includes(x.status) ? x.legenda || '' : '', links, ...(visuais.length ? { visuais } : {}) } });
     if (x.status === 'gravação') out.push({ tipo: 'gravacao', id: x.id, dados: { libera_em: liberaEm(x.data, pt), titulo: x.titulo || '', data: x.data, prazo: addDias(x.data, -(Number(pt.prazoGravacao) || 4)), formato: x.formato || '', gancho: x.gancho || '', roteiro: x.roteiro || '' } });
   });
   rows('lancamentos').filter(l => (l.esp || 'lida') === 'lida' && l.tipo === 'receita' && l.cliente && l.cliente === c.nome).forEach(l => {

@@ -1,5 +1,5 @@
 // guarda só a casca do painel (nunca os dados) pra abrir rápido como app
-const CACHE = 'painel-admin-c63e211f';
+const CACHE = 'painel-admin-9d542163';
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
