@@ -60,6 +60,7 @@
     checar(data.session);
   });
   window.painelSair = () => sb.auth.signOut();
+  window.painelArquivo = ref => resolver(ref);
   /* senha: criada pela própria dona, já logada, pra entrar nos outros aparelhos sem e-mail */
   window.painelSenha = () => {
     const ov = document.createElement('div'); ov.id = 'login-gate'; ov.className = 'lg-senha';
@@ -172,11 +173,11 @@
   }
   const precisa = v => typeof v === 'string' && (v.startsWith('sb:') || v.startsWith('/_blob/'));
   function trocarImgs(raiz) {
-    const imgs = raiz.querySelectorAll ? raiz.querySelectorAll('img') : [];
-    [...(raiz.tagName === 'IMG' ? [raiz] : []), ...imgs].forEach(img => {
+    const imgs = raiz.querySelectorAll ? raiz.querySelectorAll('img, audio, video, source') : [];
+    [...(['IMG', 'AUDIO', 'VIDEO', 'SOURCE'].includes(raiz.tagName) ? [raiz] : []), ...imgs].forEach(img => {
       const ref = img.getAttribute('src'); if (!precisa(ref)) return;
       img.removeAttribute('src'); img.dataset.ref = ref;
-      resolver(ref).then(u => { if (img.dataset.ref === ref) img.src = u; }).catch(() => { img.alt = img.alt || 'imagem indisponível'; });
+      resolver(ref).then(u => { if (img.dataset.ref === ref) img.src = u; }).catch(() => { if (img.tagName === 'IMG') img.alt = img.alt || 'imagem indisponível'; });
     });
   }
   new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) trocarImgs(n); }))).observe(document.documentElement, { childList: true, subtree: true });

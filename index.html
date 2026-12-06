@@ -817,7 +817,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=9d542163"></script>
+<script src="shim.js?v=c9f6b845"></script>
 <script>
 (() => {
 'use strict';
@@ -3407,6 +3407,63 @@ function liberaEm(data, pt) {
   const dia = Math.min(28, Math.max(1, Number((pt || {}).liberaDia) || 15));
   return `${y}-${String(mo).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
 }
+/* áudios do cliente: transcrição no navegador (admin) e resumo pelo claude (painel do claude) */
+const AU = { busy: {}, msg: {} };
+function audioAcoes(k, a) {
+  const b = AU.busy[a.id];
+  if (b) return `<p class="tiny muted">${esc(AU.msg[a.id] || 'trabalhando…')}</p>`;
+  const bts = [];
+  if (!a.transcricao) bts.push(window.__ADMIN__ ? `<button class="btn sm" data-act="au-transc" data-k="${esc(k)}" data-id="${esc(a.id)}" data-cam="${esc(a.caminho)}">transcrever</button>` : '<span class="tiny muted">pra transcrever, abre esta página no admin.</span>');
+  if (a.transcricao && !a.resumo) bts.push(sample ? `<button class="btn sm ghost" data-act="au-resumo" data-k="${esc(k)}" data-id="${esc(a.id)}">resumir</button>` : '<span class="tiny muted">o resumo é feito pelo painel do claude: abre esta página lá e toca em resumir.</span>');
+  return `${AU.msg[a.id] ? `<p class="tiny" style="color:var(--acc-b)">${esc(AU.msg[a.id])}</p>` : ''}${bts.length ? `<div class="row" style="gap:8px;flex-wrap:wrap">${bts.join('')}</div>` : ''}`;
+}
+let asrPipe = null;
+async function asr() {
+  if (asrPipe) return asrPipe;
+  const T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
+  const dev = navigator.gpu ? 'webgpu' : 'wasm';
+  try { asrPipe = await T.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: dev, dtype: dev === 'webgpu' ? 'fp32' : 'q8' }); }
+  catch (_) { asrPipe = await T.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: 'wasm', dtype: 'q8' }); }
+  return asrPipe;
+}
+async function audio16k(url) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const dec = await ctx.decodeAudioData(buf); ctx.close && ctx.close();
+  const off = new OfflineAudioContext(1, Math.ceil(dec.duration * 16000), 16000);
+  const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+async function transcreverAudio(k, id, cam) {
+  AU.busy[id] = true; AU.msg[id] = 'baixando o modelo de transcrição (só na primeira vez, pode levar uns minutos)…'; render();
+  try {
+    const url = await window.painelArquivo('sb:' + cam);
+    AU.msg[id] = 'preparando o áudio…'; render();
+    const pcm = await audio16k(url);
+    const pipe = await asr();
+    AU.msg[id] = 'transcrevendo…'; render();
+    const r = await pipe(pcm, { language: 'portuguese', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 });
+    const texto = String((r && r.text) || '').trim();
+    if (!texto) throw new Error('não reconheci fala nesse áudio.');
+    await supaSql(`select lida_portal.audio_texto(${sqlTxt(id)}::uuid, ${sqlTxt(texto)}, null) as r;`);
+    AU.msg[id] = 'transcrição salva.';
+    await portalSync(k, true);
+  } catch (e) { AU.msg[id] = `não deu pra transcrever: ${(e && e.message) || 'erro'}`; }
+  AU.busy[id] = false; render();
+}
+async function resumirAudio(k, id) {
+  const a = ((PT.sit[k] || {}).audios || []).find(x => x.id === id); if (!a || !sample) return;
+  AU.busy[id] = true; AU.msg[id] = 'resumindo…'; render();
+  try {
+    const r = await sample(`essa é a transcrição automática de um áudio que uma cliente da agência mandou pedindo ajustes no conteúdo "${a.titulo || ''}". a transcrição pode ter erros de reconhecimento.\n\nresuma em português, em tópicos curtos e diretos, só o que ela pede pra mudar (o que, onde e por quê, se ela disser). não invente nada que ela não disse. se algo estiver ambíguo, marque "(confirmar)".\n\ntranscrição:\n${a.transcricao}`, { modelTier: 'quick' });
+    const resumo = String((r && r.text) || '').trim();
+    if (!resumo) throw new Error('resumo vazio');
+    await supaSql(`select lida_portal.audio_texto(${sqlTxt(id)}::uuid, null, ${sqlTxt(resumo)}) as r;`);
+    AU.msg[id] = 'resumo salvo.';
+    await portalSync(k, true);
+  } catch (e) { AU.msg[id] = `não deu pra resumir: ${(e && e.message) || (e && e.code) || 'erro'}`; }
+  AU.busy[id] = false; render();
+}
 function portalItens(c, k) {
   const out = [];
   const pt = c.portal || {};
@@ -3517,7 +3574,7 @@ function viewPortal(k) {
       <div class="card"><div class="card-head"><h2>o que vai pra lá</h2>${sit && sit.atualizado_em ? `<span class="small muted">enviado ${esc(quando(sit.atualizado_em))}</span>` : ''}</div>
         <div class="stack" style="gap:6px" >
           <div class="row small"><span>conteúdos no calendário</span><span class="spacer"></span><b>${conta('post')}</b></div>
-          <div class="row small"><span>esperando aprovação (status "aprovação")</span><span class="spacer"></span><b>${pend}</b></div>
+          <div class="row small"><span>esperando aprovação (roteiros e posts)</span><span class="spacer"></span><b>${pend}</b></div>
           <div class="row small"><span>pendências de gravação</span><span class="spacer"></span><b>${conta('gravacao')}</b></div>
           <div class="row small"><span>cobranças (receitas da lida com este cliente)</span><span class="spacer"></span><b>${conta('financeiro')}</b></div>
           <div class="row small"><span>relatórios</span><span class="spacer"></span><b>${conta('report')}</b></div>
@@ -3525,6 +3582,14 @@ function viewPortal(k) {
         <p class="tiny muted" style="margin-top:10px">ideias, notas internas e o perfil completo nunca vão. aprovações e pedidos de ajuste voltam sozinhos pra esteira: aprovado vira "agendado"; ajuste volta pra "edição" com o comentário nas notas do card.</p>
       </div>
     </section>
+    ${(sit && (sit.audios || []).length) ? `<section class="card"><div class="card-head"><h2>áudios do cliente</h2><span class="small muted">pedidos de ajuste enviados por áudio</span></div>
+      <div class="list">${sit.audios.map(a => `<div class="li" style="flex-direction:column;align-items:stretch;gap:8px">
+        <div class="row small"><b>${esc(a.titulo || 'conteúdo')}</b><span class="spacer"></span><span class="muted">${esc(quando(a.criado_em))}${a.duracao ? ` · ${Math.floor(a.duracao / 60)}:${String(Math.round(a.duracao) % 60).padStart(2, '0')}` : ''}</span></div>
+        ${window.__ADMIN__ ? `<audio controls preload="none" src="sb:${esc(a.caminho)}" style="width:100%"></audio>` : '<p class="tiny muted">pra ouvir, abre esta página no admin (admin.seguenalida.com.br).</p>'}
+        ${a.resumo ? `<div class="small"><b>resumo:</b> ${esc(a.resumo)}</div>` : ''}
+        ${a.transcricao ? `<details class="small" ${a.resumo ? '' : 'open'}><summary>transcrição</summary><p style="white-space:pre-wrap;margin:6px 0 0">${esc(a.transcricao)}</p></details>` : ''}
+        ${audioAcoes(k, a)}
+      </div>`).join('')}</div></section>` : ''}
     <form class="card" data-form="pt-dados" data-id="${esc(k)}"><div class="card-head"><h2>contrato e estratégia</h2><span class="small muted">o que aparece nas abas contrato e estratégia</span></div>
       <div class="form-grid">
         ${F('inicio', 'início do contrato', pt.inicio, '', 'date')}${F('fim', 'vigência até', pt.fim, '', 'date')}
@@ -3762,6 +3827,8 @@ async function hubAct(a, t, ev) {
     case 'migrar': await migrarTudo(); return true;
     case 'sair': if (window.painelSair) window.painelSair(); return true;
     case 'senha': if (window.painelSenha) window.painelSenha(); return true;
+    case 'au-transc': transcreverAudio(t.dataset.k, t.dataset.id, t.dataset.cam); return true;
+    case 'au-resumo': resumirAudio(t.dataset.k, t.dataset.id); return true;
     case 'pt-sync': await portalSync(t.dataset.id, true); return true;
     case 'pt-codigo': { const k = t.dataset.id; const c = cliente(k); if (portalAtivo(c) && PT.sit[k] && PT.sit[k].acesso && PT.conf[k] !== 'codigo') { PT.conf[k] = 'codigo'; return true; } PT.conf[k] = ''; await portalNovoCodigo(k); return true; }
     case 'pt-off': { const k = t.dataset.id; if (PT.conf[k] !== 'off') { PT.conf[k] = 'off'; return true; } PT.conf[k] = ''; await portalDesativar(k); return true; }
