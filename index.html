@@ -817,7 +817,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=c9f6b845"></script>
+<script src="shim.js?v=0499d384"></script>
 <script>
 (() => {
 'use strict';
@@ -3346,8 +3346,17 @@ function dbCompartilhado() {
     if (carregando) return carregando;
     carregando = (async () => {
       try {
-        const rows = await supaSql('select colecao, id, dados from public.painel_docs;');
-        const novo = {}; rows.forEach(r => { (novo[r.colecao] = novo[r.colecao] || {})[r.id] = r.dados; });
+        // lê em lotes pequenos: a resposta da conexão tem limite de tamanho e o banco já passou de 250 KB
+        const idx = await supaSql('select colecao, id, octet_length(dados::text) as n from public.painel_docs order by colecao, id;');
+        const lotes = []; let lote = [], soma = 0;
+        idx.forEach(r => { const n = Number(r.n) || 0; if (lote.length && (soma + n > 50000 || lote.length >= 60)) { lotes.push(lote); lote = []; soma = 0; } lote.push(r); soma += n; });
+        if (lote.length) lotes.push(lote);
+        const novo = {};
+        const lerLote = async l => {
+          const rows = await supaSql(`select colecao, id, dados from public.painel_docs where (colecao, id) in (${l.map(r => `(${sqlTxt(r.colecao)}, ${sqlTxt(r.id)})`).join(', ')});`);
+          rows.forEach(r => { (novo[r.colecao] = novo[r.colecao] || {})[r.id] = r.dados; });
+        };
+        for (let i = 0; i < lotes.length; i += 4) await Promise.all(lotes.slice(i, i + 4).map(lerLote));
         dados = novo; aplicaPend(); Object.keys(subs).forEach(emitir);
         return true;
       } catch (e) {
@@ -3369,7 +3378,7 @@ function dbCompartilhado() {
     if (pend[k] === v) delete pend[k];
   };
   return {
-    async iniciar() { try { await carregar(); ciclo(); return true; } catch (_) { return false; } },
+    async iniciar() { for (let t = 0; t < 3; t++) { try { await carregar(); ciclo(); return true; } catch (_) { await new Promise(r => setTimeout(r, 1500 * (t + 1))); } } return false; },
     collection(col) {
       return {
         doc(id) { return { set: d => escreve(col, id, JSON.parse(JSON.stringify(d))), delete: () => escreve(col, id, null) }; },
