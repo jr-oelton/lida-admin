@@ -100,13 +100,15 @@
     const c = col(name);
     if (c.loading) return c.loading;
     c.loading = (async () => {
-      let de = 0; const passo = 1000;
+      // recarrega a coleção inteira e troca o mapa: assim o que foi apagado em outro lugar some daqui também
+      let de = 0; const passo = 1000; const novo = new Map();
       for (;;) {
         const { data, error } = await sb.from(T).select('id,dados').eq('colecao', name).range(de, de + passo - 1);
         if (error) throw erro(error);
-        data.forEach(r => c.map.set(r.id, r.dados));
+        data.forEach(r => novo.set(r.id, r.dados));
         if (data.length < passo) break; de += passo;
       }
+      c.map.clear(); novo.forEach((v, k) => c.map.set(k, v));
       c.loaded = true; emitir(name);
     })();
     return c.loading.catch(e => { c.loading = null; c.subs.forEach(s => s.error && s.error(e)); });
@@ -121,6 +123,7 @@
       emitir(row.colecao);
     }).subscribe();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Object.keys(cols).forEach(n => { cols[n].loading = null; carregar(n); }); });
+    setInterval(() => { if (document.visibilityState === 'visible') Object.keys(cols).forEach(n => { if (!cols[n].loading) carregar(n); }); }, 120000);
   }
   const db = {
     collection(name) {
