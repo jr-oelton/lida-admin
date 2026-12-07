@@ -817,7 +817,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=e575b2e5"></script>
+<script src="shim.js?v=252afc8a"></script>
 <script>
 (() => {
 'use strict';
@@ -1035,6 +1035,11 @@ async function boot() {
     if (await sd.iniciar()) {
       db = sd; window.__COMPARTILHADO__ = true;
       if (a) { const up = a.upload.bind(a); assets = { ...a, upload: async f => { const r = await up(f); copiarBlobProAdmin(r.id, f); return r; } }; }
+    } else {
+      // os dados moram no banco: sem ele, não abre a cópia antiga e vazia deste painel
+      const e = sd.erro || {};
+      S.conn = 'off'; S.connMsg = `não consegui ler o banco pela conexão do supabase (${ptErr(e)}${e.code ? ` · ${e.code}` : ''}${e.message ? ` · ${String(e.message).slice(0, 120)}` : ''}).`;
+      render(); return;
     }
   }
   if (!db) { S.conn = 'off'; render(); return; }
@@ -3356,7 +3361,7 @@ function dbCompartilhado() {
           const rows = await supaSql(`select colecao, id, dados from public.painel_docs where (colecao, id) in (${l.map(r => `(${sqlTxt(r.colecao)}, ${sqlTxt(r.id)})`).join(', ')});`);
           rows.forEach(r => { (novo[r.colecao] = novo[r.colecao] || {})[r.id] = r.dados; });
         };
-        for (let i = 0; i < lotes.length; i += 4) await Promise.all(lotes.slice(i, i + 4).map(lerLote));
+        for (const l of lotes) await lerLote(l);
         dados = novo; aplicaPend(); Object.keys(subs).forEach(emitir);
         return true;
       } catch (e) {
@@ -3378,7 +3383,7 @@ function dbCompartilhado() {
     if (pend[k] === v) delete pend[k];
   };
   return {
-    async iniciar() { for (let t = 0; t < 3; t++) { try { await carregar(); ciclo(); return true; } catch (_) { await new Promise(r => setTimeout(r, 1500 * (t + 1))); } } return false; },
+    async iniciar() { let ult = null; for (let t = 0; t < 3; t++) { try { await carregar(); ciclo(); return true; } catch (e) { ult = e; console.warn('[painel] leitura do banco falhou', e); await new Promise(r => setTimeout(r, 1500 * (t + 1))); } } this.erro = ult; return false; },
     collection(col) {
       return {
         doc(id) { return { set: d => escreve(col, id, JSON.parse(JSON.stringify(d))), delete: () => escreve(col, id, null) }; },
@@ -3400,7 +3405,7 @@ function ptErr(e) {
   const c = e && e.code;
   if (c === 'server_not_connected') return 'o supabase não tá conectado no claude desta conta. conecta em configurações › conectores.';
   if (c === 'needs_reauth') return 'a conexão com o supabase expirou. reconecta em configurações › conectores do claude.';
-  if (c === 'approval_required' || c === 'not_in_manifest') return 'o painel precisa da tua permissão pra falar com o banco da área do cliente. toca em "atualizar agora" e permite.';
+  if (c === 'approval_required' || c === 'not_in_manifest') return 'o painel precisa da tua permissão pra usar a conexão do supabase. recarrega e, se o claude pedir, permite';
   if (c === 'off' || c === 'not_granted' || c === 'capability_disabled') return 'a área do cliente só sincroniza com o painel aberto no claude.';
   return 'não deu pra falar com o banco da área do cliente agora. tenta de novo em instantes.';
 }
@@ -4070,7 +4075,7 @@ function render() {
     };
     html = (map[r.view] || map.painel)();
   }
-  const banner = S.conn === 'off' ? '<div class="banner" style="max-width:1240px;margin:0 auto 16px">os dados não estão conectados. recarrega a página; se continuar, entra de novo.</div>'
+  const banner = S.conn === 'off' ? `<div class="banner" style="max-width:1240px;margin:0 auto 16px">${S.connMsg ? esc(S.connMsg) + ' recarrega a página pra tentar de novo, ou usa o admin (admin.seguenalida.com.br), que tem tudo.' : 'os dados não estão conectados. recarrega a página; se continuar, entra de novo.'}</div>`
     : S.conn === 'slow' && !S.loaded ? '<div class="banner" style="max-width:1240px;margin:0 auto 16px">os dados tão demorando pra chegar. se não aparecerem, recarrega a página.</div>' : '';
   const mudou = !window.__ADMIN__ && !window.__COMPARTILHADO__ && (D.config.admin || {}).migradoEm && location.hash !== '#migrar' ? `<div class="banner" style="max-width:1240px;margin:0 auto 16px">o painel agora mora em <a href="${ADMIN_URL}" target="_blank" rel="noopener">admin.seguenalida.com.br</a>. o que tu mudar aqui não vai pra lá; se precisar, abre #migrar e copia de novo.</div>` : '';
   main.innerHTML = banner + mudou + html;
