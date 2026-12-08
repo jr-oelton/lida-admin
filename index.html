@@ -170,6 +170,7 @@ button{font:inherit;color:inherit}
 .st-roteiro{background:#fff6c7;color:#7d6a00}
 .st-gravacao{background:#ffe1ec;color:#b8285e}
 .st-edicao{background:#e3edfc;color:#2f5fa8}
+.st-design{background:#f6e3d3;color:#8a4b1c}
 .st-aprovacao{background:#fde8d6;color:#a5520d}
 .st-agendado{background:#e9faff;color:#1f6f8b}
 .st-publicado{background:#e2f3e8;color:#2f7d4f}
@@ -784,6 +785,10 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 .cal-leg button.off i{background:transparent!important}
 .cal-sw{width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line-strong);cursor:pointer;flex:none;padding:0;margin-right:4px}
 
+.kajuste{align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:.02em;color:#fff;background:var(--bad,#c0392b);border-radius:999px;padding:2px 9px}
+.ajuste{border:1px solid var(--line);border-left:4px solid var(--bad,#c0392b);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--paper)}
+.ajuste.ok{border-left-color:var(--ok,#5bb07c);opacity:.7}
+
 #login-gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:radial-gradient(60vmax 40vmax at 100% -10%,rgba(251,79,142,.18),transparent 60%),radial-gradient(50vmax 40vmax at -10% 110%,rgba(232,232,90,.28),transparent 60%),#fbf7f2;color:#4a0f19}
 #login-gate .lg-box{width:min(400px,100%);text-align:center}
 #login-gate .lg-mark{font:900 34px/1 "Comba",system-ui,sans-serif;letter-spacing:.01em;color:#4a0f19}
@@ -817,7 +822,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=252afc8a"></script>
+<script src="shim.js?v=039e821c"></script>
 <script>
 (() => {
 'use strict';
@@ -908,6 +913,7 @@ const FOCO_FUNIL = ['equilibrado', 'topo', 'meio', 'fundo'];
 const STATUS = [
   { k: 'ideia', cls: 'st-ideia', c: '#cdbcc0' },
   { k: 'roteiro', cls: 'st-roteiro', c: '#e8e85a' },
+  { k: 'design', cls: 'st-design', c: '#d9a47a' },
   { k: 'gravação', cls: 'st-gravacao', c: '#fb4f8e' },
   { k: 'edição', cls: 'st-edicao', c: '#76a6ed' },
   { k: 'aprovação', cls: 'st-aprovacao', c: '#f0a35e' },
@@ -915,7 +921,8 @@ const STATUS = [
   { k: 'publicado', cls: 'st-publicado', c: '#5bb07c' },
 ];
 const ST = Object.fromEntries(STATUS.map(s => [s.k, s]));
-const PRODUCAO = ['roteiro', 'gravação', 'edição', 'aprovação', 'agendado'];
+const PRODUCAO = ['roteiro', 'design', 'gravação', 'edição', 'aprovação', 'agendado'];
+const ajustesPend = c => (Array.isArray(c && c.ajustes) ? c.ajustes : []).filter(a => !a.resolvido);
 const CANAIS = ['instagram', 'tiktok', 'linkedin', 'youtube', 'threads', 'substack', 'pinterest'];
 const FORMATOS = ['reels', 'carrossel', 'stories', 'post estático', 'texto', 'vídeo longo', 'short', 'newsletter'];
 const CANAL_STATUS = ['planejado', 'em construção', 'ativo', 'pausado'];
@@ -1625,6 +1632,7 @@ function viewEsteira(k) {
 function kcard(k, c, isLate) {
   const has = [['gancho', !!String(c.gancho || '').trim()], ['roteiro', !!String(c.roteiro || '').trim()], ['legenda', !!String(c.legenda || '').trim()], ['refs', (c.refs || []).length > 0]];
   return `<div role="button" tabindex="0" class="kcard" style="--pc:${corPilar(k, c.pilar)}" data-act="open-card" data-id="${esc(c.id)}" draggable="true" data-card="${esc(c.id)}">
+    ${ajustesPend(c).length ? `<span class="kajuste">ajuste pedido pelo cliente</span>` : ''}
     <div class="row" style="gap:6px"><span class="kdate ${isLate ? 'late' : ''}">${c.data ? fmtShort(c.data) + (c.hora ? ` · ${esc(c.hora)}` : '') : 'sem data'}</span><span class="spacer"></span>${canalDe(c) ? `<span class="kch" style="background:${CH_COLORS[canalDe(c)] || 'var(--brownred)'}" title="${esc(canalDe(c))}">${esc(canalDe(c).slice(0, 2))}</span>` : ''}</div>
     <span class="t">${esc(c.titulo || 'sem título')}</span>
     <div class="chips">${pilarChip(k, c.pilar)}${chip(formatoDe(c), 'out')}${chip(c.funil, 'out')}</div>
@@ -2213,6 +2221,14 @@ function renderDrawer() {
           <label class="field"><span>etapa do funil</span><select data-d="funil">${opts(FUN, dr.funil)}</select></label>
           <label class="field full"><span>tags</span><input type="text" data-d="tags" value="${esc(dr.tags)}" placeholder="separadas por vírgula"></label>
         </div></div></details>
+        ${(dr.ajustes || []).length ? `<details class="sec" ${ajustesPend(dr).length ? 'open' : ''}><summary>ajustes do cliente <span class="tiny muted" style="letter-spacing:0;text-transform:none">${ajustesPend(dr).length ? `${ajustesPend(dr).length} pendente${ajustesPend(dr).length > 1 ? 's' : ''}` : 'todos resolvidos'}</span></summary><div class="sec-body">
+          ${dr.ajustes.map((a, i) => `<div class="ajuste ${a.resolvido ? 'ok' : ''}">
+            <div class="row small"><b>${esc(a.etapa === 'roteiro' ? 'no roteiro' : 'no post')}</b><span class="muted">${esc(a.quando ? new Date(a.quando).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '')}</span><span class="spacer"></span>
+              <label class="check" style="border:0;padding:0"><input type="checkbox" data-aj="${i}" ${a.resolvido ? 'checked' : ''}><span>resolvido</span></label></div>
+            <p style="white-space:pre-wrap;margin:6px 0 0">${esc(a.texto || '(sem texto)')}</p>
+            ${a.audio ? '<p class="tiny muted" style="margin:4px 0 0">ela mandou áudio junto: ouve e transcreve na página da área do cliente.</p>' : ''}
+          </div>`).join('')}
+        </div></details>` : ''}
         <details class="sec" open><summary>roteiro</summary><div class="sec-body">
           <label class="field"><span>gancho</span><input type="text" data-d="gancho" value="${esc(dr.gancho)}" placeholder="a primeira frase"></label>
           <label class="field"><span>roteiro</span><textarea data-d="roteiro" rows="14" placeholder="o texto completo, ou só a estrutura por enquanto">${esc(dr.roteiro)}</textarea></label>
@@ -3485,7 +3501,7 @@ function portalItens(c, k) {
     const links = (x.refs || []).map(r => (typeof r === 'string' ? r : r && r.url) || '').filter(u => /^https:\/\//i.test(u));
     // imagens enviadas como referência visual: vão como referência interna, e a área do cliente busca pelo próprio acesso
     const visuais = (x.refs || []).filter(r => r && typeof r === 'object' && (r.assetId || String(r.src || '').startsWith('sb:'))).map(r => ({ ref: String(r.src || '').startsWith('sb:') ? r.src : 'blob:' + r.assetId, nota: r.nota || '' }));
-    const mostraTexto = ['roteiro', 'gravação', 'edição', 'aprovação', 'agendado', 'publicado'].includes(x.status);
+    const mostraTexto = ['roteiro', 'design', 'gravação', 'edição', 'aprovação', 'agendado', 'publicado'].includes(x.status);
     const etapa = x.status === 'roteiro' ? 'roteiro' : 'post';
     const pedir = x.status === 'aprovação' || x.status === 'roteiro';
     out.push({ tipo: 'post', id: x.id, pedir, dados: { etapa, libera_em: liberaEm(x.data, pt),  titulo: x.titulo || '', data: x.data, hora: x.hora || '', canal: x.canal || '', formato: x.formato || '', status: x.status, gancho: mostraTexto ? x.gancho || '' : '', roteiro: mostraTexto ? x.roteiro || '' : '', legenda: ['aprovação', 'agendado', 'publicado'].includes(x.status) ? x.legenda || '' : '', links, ...(visuais.length ? { visuais } : {}) } });
@@ -3511,9 +3527,15 @@ async function aplicarDecisoes(k, decs) {
     const card = D.cards[d.id]; if (!card) continue;
     const marca = `${d.aprovacao}@${d.decidido_em}`; if (card.portalDecisao === marca) continue;
     const quando = d.decidido_em ? new Date(d.decidido_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
-    const proxRoteiro = /reels|vídeo|video/i.test(card.formato || '') ? 'gravação' : 'edição';
+    // reels e vídeo vão pra gravação (e depois edição); o resto vai pra criação do design
+    const video = /reels|vídeo|video|short/i.test(card.formato || '');
+    const proxRoteiro = video ? 'gravação' : 'design';
     if (d.aprovacao === 'aprovado') await patch('cards', d.id, { status: card.status === 'aprovação' ? 'agendado' : card.status === 'roteiro' ? proxRoteiro : card.status, portalDecisao: marca, ...(card.status === 'roteiro' ? { roteiroAprovadoEm: d.decidido_em || new Date().toISOString() } : {}) });
-    else await patch('cards', d.id, { status: card.status === 'aprovação' ? 'edição' : card.status, portalDecisao: marca, notas: `ajuste pedido pelo cliente${card.status === 'roteiro' ? ' no roteiro' : ''} em ${quando}: ${d.comentario || ''}\n\n${card.notas || ''}`.trim() });
+    else {
+      const texto = String(d.comentario || '').replace(/\s*\[áudio[^\]]*\]\s*/g, ' ').trim();
+      const ajuste = { id: marca, quando: d.decidido_em || new Date().toISOString(), etapa: card.status === 'roteiro' ? 'roteiro' : 'post', texto, audio: /\[áudio/.test(d.comentario || ''), resolvido: false };
+      await patch('cards', d.id, { status: card.status === 'aprovação' ? (video ? 'edição' : 'design') : card.status, portalDecisao: marca, ajustes: [...(Array.isArray(card.ajustes) ? card.ajustes : []), ajuste] });
+    }
     n++;
   }
   if (n) toast(`${n} ${n === 1 ? 'resposta do cliente chegou' : 'respostas do cliente chegaram'} na esteira`);
@@ -3596,6 +3618,12 @@ function viewPortal(k) {
         <p class="tiny muted" style="margin-top:10px">ideias, notas internas e o perfil completo nunca vão. aprovações e pedidos de ajuste voltam sozinhos pra esteira: aprovado vira "agendado"; ajuste volta pra "edição" com o comentário nas notas do card.</p>
       </div>
     </section>
+    ${(() => { const pend = rows('cards').filter(x => x.cliente === k && (x.ajustes || []).some(a => !a.resolvido)).sort((a, b) => String(a.data || '').localeCompare(String(b.data || '')));
+      return `<section class="card"><div class="card-head"><h2>ajustes pedidos</h2><span class="small muted">${pend.length ? `${pend.length} conteúdo${pend.length > 1 ? 's' : ''} esperando ajuste` : 'nenhum ajuste pendente'}</span></div>
+      ${pend.length ? `<div class="list">${pend.map(x => `<div class="li" style="flex-direction:column;align-items:stretch;gap:6px">
+        <div class="row small"><b>${esc(x.titulo || 'sem título')}</b><span class="muted">${esc(x.data ? x.data.split('-').reverse().slice(0, 2).join('/') : '')}</span><span class="spacer"></span><button class="btn sm" data-act="open-card" data-id="${esc(x.id)}">abrir card</button></div>
+        ${(x.ajustes || []).filter(a => !a.resolvido).map(a => `<p class="small" style="margin:0;white-space:pre-wrap"><span class="muted">${a.etapa === 'roteiro' ? 'no roteiro' : 'no post'}:</span> ${esc(a.texto || '(sem texto)')}${a.audio ? ' <span class="tiny muted">· mandou áudio</span>' : ''}</p>`).join('')}
+      </div>`).join('')}</div><p class="tiny muted" style="margin-top:8px">depois de ajustar, abre o card, marca "resolvido" e muda a etapa pra ela aprovar de novo.</p>` : ''}</section>`; })()}
     ${(sit && (sit.audios || []).length) ? `<section class="card"><div class="card-head"><h2>áudios do cliente</h2><span class="small muted">pedidos de ajuste enviados por áudio</span></div>
       <div class="list">${sit.audios.map(a => `<div class="li" style="flex-direction:column;align-items:stretch;gap:8px">
         <div class="row small"><b>${esc(a.titulo || 'conteúdo')}</b><span class="spacer"></span><span class="muted">${esc(quando(a.criado_em))}${a.duracao ? ` · ${Math.floor(a.duracao / 60)}:${String(Math.round(a.duracao) % 60).padStart(2, '0')}` : ''}</span></div>
@@ -4422,6 +4450,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.pick != null && S.modal && S.modal.items) { S.modal.items[Number(t.dataset.pick)].on = t.checked; return; }
   if (t.dataset.mc && S.modal) { const a = new Set(S.modal[t.dataset.mc] || []); if (t.checked) a.add(t.value); else a.delete(t.value); S.modal[t.dataset.mc] = [...a]; return; }
   if (t.dataset.sf === 'canal') { render(); return; }
+  if (t.dataset.aj != null && S.drawer) { const a = (S.drawer.draft.ajustes || [])[Number(t.dataset.aj)]; if (a) { a.resolvido = t.checked; a.resolvidoEm = t.checked ? new Date().toISOString() : null; draftDirty(); renderDrawerKeepScroll(); } return; }
   if (t.dataset.d != null || t.dataset.dm != null) return;
   const ch = t.closest('[data-ch]');
   if (ch && ch.dataset.ch !== 'idea-q') { try { await onChange(ch.dataset.ch, ch); } catch (_) { /* aviso já mostrado */ } }
