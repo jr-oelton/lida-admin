@@ -822,7 +822,7 @@ body[data-space="lida"] .side .btn.pink:hover{background:#fff;border-color:#fff;
 <div id="drawer-root"></div>
 <div id="modal-root"></div>
 <script src="vendor/supabase.js?v=2.119.1"></script>
-<script src="shim.js?v=039e821c"></script>
+<script src="shim.js?v=0fb35657"></script>
 <script>
 (() => {
 'use strict';
@@ -2240,6 +2240,14 @@ function renderDrawer() {
           <div class="counter" id="dr-leg-count">${esc(legendaCount(dr.legenda))}</div>
           <div class="row"><button class="btn sm" data-act="drawer-legenda" ${sample && !dw.legLoading ? '' : 'disabled'}>${I.estudio}${dw.legLoading ? 'escrevendo…' : dr.legenda ? 'reescrever legenda' : 'gerar legenda'}</button><button class="btn ghost sm" data-act="drawer-copy" data-f="legenda">${I.copy}copiar</button><span class="tiny muted">usa o roteiro e as regras de seo</span></div>
         </div></details>
+        <details class="sec" ${(dr.artes || []).length || ['design', 'edição', 'aprovação'].includes(dr.status) ? 'open' : ''}><summary>arte final <span class="tiny muted" style="letter-spacing:0;text-transform:none">${(dr.artes || []).length || ''}</span></summary><div class="sec-body">
+          <p class="tiny muted" style="margin:0">as imagens do post, na ordem em que vão pro ar. é isso que o cliente vê pra aprovar quando o card está em "aprovação".</p>
+          ${(dr.artes || []).length ? `<div class="thumbs">${dr.artes.map((r, i) => `<figure class="thumb" style="margin:0"><img src="${esc(r.src || '/_blob/' + r.assetId)}" alt="arte ${i + 1}" loading="lazy"><figcaption class="cap"><span class="tiny"><b>${i + 1}</b></span><span class="spacer"></span>
+            <button class="icon-btn" style="width:22px;height:22px;border:0" data-act="arte-mover" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="mover pra antes">‹</button>
+            <button class="icon-btn" style="width:22px;height:22px;border:0" data-act="arte-mover" data-i="${i}" data-d="1" ${i < dr.artes.length - 1 ? '' : 'disabled'} aria-label="mover pra depois">›</button>
+            <button class="x icon-btn" style="width:22px;height:22px;border:0" data-act="arte-del" data-i="${i}" aria-label="remover">${I.x}</button></figcaption></figure>`).join('')}</div>` : ''}
+          ${assets ? `<div class="row"><label class="btn sm" for="arte-file">${I.image}${(dr.artes || []).length ? 'adicionar imagens' : 'subir a arte'}</label><input type="file" id="arte-file" accept="image/*" multiple hidden><span class="tiny muted">pode escolher várias de uma vez, na ordem do carrossel.</span></div>` : '<span class="tiny muted">o upload de imagem só aparece pra quem edita o painel.</span>'}
+        </div></details>
         <details class="sec" ${dr.refs.length ? 'open' : ''}><summary>refs visuais <span class="tiny muted" style="letter-spacing:0;text-transform:none">${dr.refs.length || ''}</span></summary><div class="sec-body">
           ${dr.refs.length ? `<div class="thumbs">${dr.refs.map((r, i) => r.assetId ? `<figure class="thumb" style="margin:0"><img src="${esc(r.src || '/_blob/' + r.assetId)}" alt="${esc(r.nota || 'referência visual')}" loading="lazy"><figcaption class="cap"><input type="text" data-dr="${i}" value="${esc(r.nota)}" placeholder="nota" aria-label="nota da imagem"><button class="x icon-btn" style="width:22px;height:22px;border:0" data-act="ref-del" data-i="${i}" aria-label="remover">${I.x}</button></figcaption></figure>`
             : `<div class="thumb link"><a href="${esc(r.url)}" target="_blank" rel="noopener">${I.link.replace('<svg', '<svg width="14" height="14"')} ${esc(r.url.replace(/^https?:\/\//, '').slice(0, 60))}</a><input type="text" data-dr="${i}" value="${esc(r.nota)}" placeholder="nota" aria-label="nota do link" style="border:0;padding:0;font-size:11px"><button class="btn quiet sm" data-act="ref-del" data-i="${i}">remover</button></div>`).join('')}</div>` : ''}
@@ -2308,6 +2316,18 @@ async function gerarLegenda() {
   } catch (e) { if (e && e.code !== 'cancelled') toast(sampleErr(e)); }
   dw.legLoading = false;
   if (S.drawer === dw) renderDrawer();
+}
+async function uploadArtes(files) {
+  const dw = S.drawer; if (!dw || !assets) return;
+  const lista = [...files].filter(f => f.type.startsWith('image/')).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+  if (!lista.length) { toast('escolhe imagens'); return; }
+  dw.draft.artes = Array.isArray(dw.draft.artes) ? dw.draft.artes : [];
+  for (const f of lista) {
+    toast(`enviando ${f.name}…`);
+    try { const a = await assets.upload(f); dw.draft.artes.push({ assetId: a.id, src: a.url || '' }); dw.dirty = true; }
+    catch (e) { toast('não deu pra enviar a imagem'); }
+  }
+  renderDrawer();
 }
 async function uploadRefs(files) {
   const dw = S.drawer; if (!dw || !assets) return;
@@ -3500,7 +3520,10 @@ function portalItens(c, k) {
   rows('cards').filter(x => x.cliente === k && x.data && x.status && x.status !== 'ideia').forEach(x => {
     const links = (x.refs || []).map(r => (typeof r === 'string' ? r : r && r.url) || '').filter(u => /^https:\/\//i.test(u));
     // imagens enviadas como referência visual: vão como referência interna, e a área do cliente busca pelo próprio acesso
-    const visuais = (x.refs || []).filter(r => r && typeof r === 'object' && (r.assetId || String(r.src || '').startsWith('sb:'))).map(r => ({ ref: String(r.src || '').startsWith('sb:') ? r.src : 'blob:' + r.assetId, nota: r.nota || '' }));
+    const img = r => r && typeof r === 'object' && (r.assetId || String(r.src || '').startsWith('sb:'));
+    const refDe = r => String(r.src || '').startsWith('sb:') ? r.src : 'blob:' + r.assetId;
+    // a arte final vai junto das referências, marcada, pra área do cliente mostrar como o post
+    const visuais = [...(x.artes || []).filter(img).map(r => ({ ref: refDe(r), nota: '', arte: true })), ...(x.refs || []).filter(img).map(r => ({ ref: refDe(r), nota: r.nota || '' }))];
     const mostraTexto = ['roteiro', 'design', 'gravação', 'edição', 'aprovação', 'agendado', 'publicado'].includes(x.status);
     const etapa = x.status === 'roteiro' ? 'roteiro' : 'post';
     const pedir = x.status === 'aprovação' || x.status === 'roteiro';
@@ -4319,6 +4342,8 @@ async function act(a, t, ev) {
     case 'drawer-legenda': gerarLegenda(); return;
     case 'drawer-copy': { try { await navigator.clipboard.writeText(S.drawer.draft[t.dataset.f] || ''); toast('copiado'); } catch (_) { toast('não deu pra copiar'); } return; }
     case 'ref-del': S.drawer.draft.refs.splice(Number(t.dataset.i), 1); draftDirty(); renderDrawer(); return;
+    case 'arte-del': S.drawer.draft.artes.splice(Number(t.dataset.i), 1); draftDirty(); renderDrawerKeepScroll(); return;
+    case 'arte-mover': { const a = S.drawer.draft.artes, i = Number(t.dataset.i), j = i + Number(t.dataset.d); if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; draftDirty(); renderDrawerKeepScroll(); return; }
     case 'ref-link': {
       const inp = $('#ref-url'); const v = (inp.value || '').trim();
       if (!/^https?:\/\//.test(v)) { toast('cola um link começando com http'); return; }
@@ -4445,6 +4470,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'ref-file') { uploadRefs([...t.files]); t.value = ''; return; }
+  if (t.id === 'arte-file') { uploadArtes([...t.files]); t.value = ''; return; }
   if (t.dataset.upload) { hubUpload(t); return; }
   if (t.dataset.mb) return;
   if (t.dataset.pick != null && S.modal && S.modal.items) { S.modal.items[Number(t.dataset.pick)].on = t.checked; return; }
